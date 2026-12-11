@@ -957,6 +957,8 @@ See [`examples/comparator-prompt.md`](./examples/comparator-prompt.md) for a ful
 
 ## Per-provider notes
 
+- **ParlayAPI**: try a five-event NBA odds preview or check historical row counts and date bounds for one sport and archive source. [Tool names and example questions](documentation/ParlayAPI.md).
+
 - **Sportsbet** — anonymous public APIs; no secrets needed. REST events are keyed
   by integer `eventId`; a persisted-GraphQL gateway is exposed via
   `sportsbet_graphql_call` (browse `sportsbet://graphql/operations`).

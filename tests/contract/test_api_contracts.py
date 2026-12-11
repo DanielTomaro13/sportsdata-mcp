@@ -66,6 +66,12 @@ class Contract:
 # Verified live 2026-06-06. Stable historical ids are used where a fixed target
 # is needed (e.g. a 2025 MLB gamePk) so the shape doesn't drift with the calendar.
 CONTRACTS: list[Contract] = [
+    # ParlayAPI public preview can legitimately contain zero events. A filtered
+    # archive result describes stored rows, including result-only records.
+    Contract("parlayapi_nba_preview", {}, ("demo", "sport_key", "events_returned", "events"),
+             "events", ("id", "home_team", "away_team", "bookmakers")),
+    Contract("parlayapi_archive_coverage", {"sport_key": "basketball_nba", "source": "draftkings_an"},
+             ("filters_applied", "summary", "by_sport", "by_source", "unavailable_metrics")),
     # ── MLB (statsapi.mlb.com — public) ──
     Contract("mlb_teams", {"sportId": 1}, ("teams",), "teams", ("id", "name", "abbreviation")),
     Contract("mlb_schedule", {"sportId": 1, "date": "2025-09-01"}, ("dates", "totalGames")),
