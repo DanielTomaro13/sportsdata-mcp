@@ -136,6 +136,9 @@ capabilities:
     single_provider: true
 
   # ─── Catalogue / reference ───────────────────────────────────────────
+  - id: ref.archive_coverage
+    description: "Historical row counts and date bounds for a specified data source and sport."
+    single_provider: true
   - id: ref.teams
     description: "Team catalogue (id, name, club, colours)."
   - id: ref.players
