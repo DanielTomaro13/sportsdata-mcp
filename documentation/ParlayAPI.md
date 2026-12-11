@@ -19,6 +19,14 @@ The preview currently limits a request to five events. Use the response's demo n
 
 Use `filters_applied` to check the scope and `unavailable_metrics` to interpret missing fields. A date range can contain gaps and result-only rows. [Archive source identifiers and coverage](https://parlay-api.com/historical-coverage).
 
+## Reading the evidence
+
+Start with the outer object returned by the preview. Record the sport and the number of events returned. Within one event, choose a bookmaker and inspect its markets. For a moneyline, look for an `h2h` market with a named team and numeric price. Record the bookmaker key, event identifier and market timestamp alongside the price. If a bookmaker has no such market, move on to the next bookmaker in the same response. A later request samples a different instant and may see a different board.
+
+For a historical lookup, read the returned sport and source first. If the archive response reports dates, they describe the outer bounds of matching stored records. For example, rows on Monday and Friday can produce a five-day date span even if the archive has no records on Tuesday, Wednesday or Thursday. A missing score-coverage percentage or a null metric in a scoped response supplies no estimate of that percentage. Preserve the missing value when copying the result into a report.
+
+Neither tool requires a background schedule. Run the preview when the reader asks for a current sample. If a rate limit interrupts the request, report that refusal and let the user decide when to try again.
+
 ## Cross-provider comparison
 
 To compare a quote with another provider, match the teams, scheduled time, bookmaker, market and outcome. Show each timestamp. The same event ID or bookmaker spelling may mean something different in another feed. Archive source identifiers can also differ from the preview's bookmaker keys.
