@@ -12,7 +12,7 @@
 
 **Ask your AI which bookmaker is paying more — and get a real answer.**
 
-Free & open source (MIT). ~862 tools across 66 providers in Claude Desktop,
+Free & open source (MIT). ~864 tools across 67 providers in Claude Desktop,
 Cursor, or any MCP client. `uvx sportsdata-mcp serve` and you're done.
 
 > **You:** Which book has the best price on Parramatta v Penrith, and how big is the spread?
@@ -52,16 +52,16 @@ Australian books**: Sportsbet, TAB, PointsBet, BetR, Ladbrokes/Neds, Betfair,
 Dabble, Unibet. Nothing else exposes that, and racing — thoroughbred, greyhound
 and harness, with tote pools and exchange money — is covered to the same depth.
 
-**Also good — you want sport data anywhere in the world.** The other **703
-tools across 58 providers** are not region-locked: MLB, NBA, NFL, NHL, the
+**Also good — you want sport data anywhere in the world.** The other **705
+tools across 59 providers** are not region-locked: MLB, NBA, NFL, NHL, the
 Premier League, cricket, golf, tennis, F1, UFC, fantasy (ESPN, Sleeper, FPL),
-plus Pinnacle and the Kalshi and Polymarket prediction markets. 491 of those
+plus Pinnacle and the Kalshi and Polymarket prediction markets. 493 of those
 need no key at all.
 
 **Not a fit — you want US sportsbook odds.** Those eight books are licensed for
 Australia and block traffic from outside it. From the US you get Pinnacle,
 FanDuel, Kalshi and Polymarket for prices; the stats and fantasy side works in
-full. If cross-book US pricing is what you came for, this is not the tool.
+full. For a small NBA sample, the keyless [ParlayAPI preview](documentation/ParlayAPI.md) returns up to five events. Book and market availability vary by fixture.
 
 ### It can now place bets. Read this bit.
 
@@ -956,6 +956,8 @@ See [`examples/comparator-prompt.md`](./examples/comparator-prompt.md) for a ful
 "compare Storm v Cowboys odds across bookies" walkthrough.
 
 ## Per-provider notes
+
+- **ParlayAPI**: try a five-event NBA odds preview or check historical row counts and date bounds for one sport and archive source. [Tool names and example questions](documentation/ParlayAPI.md).
 
 - **Sportsbet** — anonymous public APIs; no secrets needed. REST events are keyed
   by integer `eventId`; a persisted-GraphQL gateway is exposed via

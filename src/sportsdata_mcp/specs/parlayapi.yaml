@@ -1,0 +1,43 @@
+spec_version: 1
+
+provider:
+  id: parlayapi
+  display_name: ParlayAPI (NBA odds preview and historical archive coverage)
+  doc_url: https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/ParlayAPI.md
+  base_urls:
+    default: https://parlay-api.com
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 1
+    request_timeout_seconds: 20
+    max_retries: 0
+
+endpoints:
+  - name: parlayapi_nba_preview
+    group: parlayapi.public
+    capabilities: [sport.prices]
+    summary: "Sample up to five NBA events. Read the returned bookmaker, market, outcome, price and available market clock. An empty events array is a valid result."
+    base: default
+    path: /v1/try/basketball_nba/odds
+    auth: default
+    response_hint: "{demo, sport_key, events_returned, events:[{id, home_team, away_team, commence_time, bookmakers:[{key, markets:[{key, last_update, outcomes:[{name, price}]}]}]}]}"
+    examples:
+      - description: "Inspect the public NBA board once"
+        params: {}
+
+  - name: parlayapi_archive_coverage
+    group: parlayapi.public
+    capabilities: [ref.archive_coverage]
+    summary: "Check the historical row count and outer game dates for one sport and source. Rows may contain only results, and there may be gaps between dates."
+    base: default
+    path: /v1/historical/coverage
+    auth: default
+    params:
+      - {name: sport_key, in: query, type: string, required: true, description: "Sport key in the archive, e.g. basketball_nba."}
+      - {name: source, in: query, type: string, required: true, description: "Exact archive source identifier, e.g. draftkings_an. Live bookmaker keys can differ."}
+    response_hint: "{filters_applied, summary:{total_rows, earliest_date, latest_date}, by_sport, by_source, unavailable_metrics}"
+    examples:
+      - description: "Check the basketball_nba archive for draftkings_an"
+        params: {sport_key: basketball_nba, source: draftkings_an}
