@@ -1,0 +1,562 @@
+spec_version: 1
+
+# SportsDataHQ (api.sportsdatahq.com) - schedules, standings and market lines for
+# nine sports behind one key. BYO key; free tier is 1,000 credits a month, no card.
+#
+# Every tool is `POST /v1/<sport>/<tool>` with the arguments as a JSON body (every
+# argument is optional unless noted). Auth is an `x-api-key` header;
+# `Authorization: Bearer <key>` also works. Get a key at
+# https://app.sportsdatahq.com/signup and export it as SPORTSDATAHQ_API_KEY.
+#
+# This spec carries a small subset (schedule, standings or rankings, and odds per
+# sport). The full catalogue (300+ tools: box scores, play-by-play, props, ratings,
+# projections) is listed at https://sportsdatahq.com/docs and is also served as a
+# remote MCP at https://mcp.sportsdatahq.com/mcp/<sport>.
+#
+# Credits: schedule and standings calls cost 1 to 2 credits. Odds calls are priced per
+# game returned, so a date or season pull can cost hundreds of credits. Pass
+# `estimate_only: true` where the tool offers it to get the cost without spending.
+#
+# Probed live 2026-12-16: unauthenticated calls return 401 "Missing API key".
+# Argument names come from the public tools/list of each sport's MCP endpoint.
+
+provider:
+  id: sportsdatahq
+  display_name: "SportsDataHQ (9 sports - BYO key)"
+  requires_user_key: true
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/SportsDataHQ.md"
+  shapes_verified: false
+  base_urls:
+    default: https://api.sportsdatahq.com
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+    Content-Type: "application/json"
+  auth:
+    default:
+      type: static_header
+      header: x-api-key
+      env: SPORTSDATAHQ_API_KEY
+  defaults:
+    rate_limit_rps: 2.0
+    burst: 4
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 2.0
+
+endpoints:
+
+  - name: sportsdatahq_nhl_get_schedule
+    group: sportsdatahq.nhl
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming NHL schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/nhl/get_schedule
+    auth: default
+    params:
+      - { name: team, in: body, type: string, description: "Team abbreviation to filter" }
+      - { name: days, in: body, type: integer, description: "Number of days ahead to look (default 7). The window runs from today through N days from now by US Eastern calendar date, so 1 returns today's games not yet started and tomorrow's. With date or from, the window length" }
+      - { name: date, in: body, type: string, description: "Start the window on this day, YYYY-MM-DD, instead of today" }
+      - { name: date_from, in: body, api_name: "from", type: string, description: "From day, YYYY-MM-DD (with to, an exact range of up to 30 days)" }
+      - { name: date_to, in: body, api_name: "to", type: string, description: "To day, YYYY-MM-DD" }
+      - { name: team_id, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: team_name, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: league, in: body, type: string, enum: [nhl, pwhl, ohl, whl, qmjhl, echl, ahl, ushl], description: "League. Defaults to nhl. One of: nhl, pwhl, ohl, whl, qmjhl, echl, ahl, ushl." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_nhl_get_standings
+    group: sportsdatahq.nhl
+    capabilities: [stats.ladder]
+    method: POST
+    read_only: true
+    summary: "NHL standings, optionally by season, conference or division."
+    base: default
+    path: /v1/nhl/get_standings
+    auth: default
+    params:
+      - { name: conference, in: body, type: string, enum: [Eastern, Western], description: "Filter by conference" }
+      - { name: division, in: body, type: string, description: "Filter by division (e.g. Atlantic, Metropolitan, Central, Pacific)" }
+      - { name: season, in: body, type: string, description: "Season ID, 8-digit (e.g. 20242025 for 2024-25). 2024-25 and 2024-2025 also accepted. Defaults to current season." }
+      - { name: year, in: body, type: string, description: "Alias of season; season wins when both are given." }
+      - { name: league, in: body, type: string, enum: [nhl, pwhl, ohl, whl, qmjhl, echl, ahl, ushl], description: "League. Defaults to nhl. One of: nhl, pwhl, ohl, whl, qmjhl, echl, ahl, ushl." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_nhl_get_odds
+    group: sportsdatahq.nhl
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "NHL market lines by game or date, with opening and closing snapshots. Priced per game returned, so check the cost before pulling a whole season."
+    base: default
+    path: /v1/nhl/get_odds
+    auth: default
+    params:
+      - { name: game_id, in: body, type: string, description: "NHL game ID (e.g. 2025020887). Omit and pass season for a whole season." }
+      - { name: date, in: body, type: string, description: "A day's games, YYYY-MM-DD, or a list or range of up to 7 days ('2026-12-02 to 2026-12-08'): every game's lines, grouped by game. Used when game_id and season are not set (season takes precedence over date); bookmaker and snapshot_type apply to each game." }
+      - { name: end_date, in: body, type: string, description: "With date: the last day of a range (YYYY-MM-DD, at most 7 days from date)." }
+      - { name: season, in: body, type: string, description: "Season for a whole season of lines, e.g. 2025-26 or 20252026. Used when game_id is not set." }
+      - { name: team, in: body, type: string, description: "With season: only this team's games (abbreviation, e.g. BUF)." }
+      - { name: bookmaker, in: body, type: string, description: "Filter to one bookmaker by its lowercase key." }
+      - { name: snapshot_type, in: body, type: string, enum: [opening, closing], description: "opening (game-day morning; for a game not yet played, the latest morning line) or closing (final pre-game). Single game: default every snapshot held, including first (each book's first posted line, from October 2026, so earlier than opening, the game-day morning line). Season: default closing." }
+      - { name: all_books, in: body, type: boolean, description: "With season: every book held (17 to 18 a game from 2020-21 to 2023-24, 9 in 2024-25, more than 60 on about 300 games in 2025-26) instead of major sportsbooks." }
+      - { name: limit, in: body, type: integer, description: "With season: games per page (default 100, max 500). With date: games per page (default and max 40)." }
+      - { name: offset, in: body, type: integer, description: "With season or date: page offset; use next_offset from the previous page." }
+      - { name: estimate_only, in: body, type: boolean, description: "Return what this call would cost, without charging or running it." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {estimate_only: true}
+
+  - name: sportsdatahq_nfl_get_schedule
+    group: sportsdatahq.nfl
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming NFL schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/nfl/get_schedule
+    auth: default
+    params:
+      - { name: team, in: body, type: string, description: "Team code to filter" }
+      - { name: week, in: body, type: integer, description: "A specific week of the current season (returns all games that week, played or not)" }
+      - { name: days, in: body, type: integer, description: "Days ahead to look when week is not set (default 7)" }
+      - { name: team_id, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: team_name, in: body, type: string, description: "Alias of team; team wins when both are given." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_nfl_get_standings
+    group: sportsdatahq.nfl
+    capabilities: [stats.ladder]
+    method: POST
+    read_only: true
+    summary: "NFL standings, optionally by season, conference or division."
+    base: default
+    path: /v1/nfl/get_standings
+    auth: default
+    params:
+      - { name: season, in: body, type: string, description: "Season year the regular season starts (e.g. 2025). Defaults to current." }
+      - { name: conference, in: body, type: string, enum: [AFC, NFC], description: "Filter by conference" }
+      - { name: division, in: body, type: string, description: "Filter by division, e.g. 'NFC North'" }
+      - { name: year, in: body, type: string, description: "Alias of season; season wins when both are given." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_nfl_get_odds
+    group: sportsdatahq.nfl
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "NFL market lines by game or date, with opening and closing snapshots. Priced per game returned, so check the cost before pulling a whole season."
+    base: default
+    path: /v1/nfl/get_odds
+    auth: default
+    params:
+      - { name: game_id, in: body, type: string, description: "Game id, e.g. 2026_01_KC_BUF. Omit and pass season for a whole season." }
+      - { name: date, in: body, type: string, description: "A day's games, YYYY-MM-DD (US Eastern), or a list or range of up to 7 days ('2026-12-02 to 2026-12-08'): every game's lines, grouped by game. Used when game_id and season are not set (season takes precedence over date); bookmaker and snapshot_type apply to each game." }
+      - { name: end_date, in: body, type: string, description: "With date: the last day of a range (YYYY-MM-DD, at most 7 days from date)." }
+      - { name: season, in: body, type: string, description: "Season year for a whole season of per-book lines, e.g. 2026. Used when game_id is not set." }
+      - { name: team, in: body, type: string, description: "With season: only this team's games (e.g. KC)." }
+      - { name: bookmaker, in: body, type: string, description: "Filter to one bookmaker by its lowercase key." }
+      - { name: snapshot_type, in: body, type: string, enum: [opening, closing, latest], description: "Single game: one snapshot type (default all). Season: opening or closing (default closing)." }
+      - { name: limit, in: body, type: integer, description: "With season: games per page (default 100, max 500). With date: games per page (default and max 40)." }
+      - { name: offset, in: body, type: integer, description: "With season or date: page offset; use next_offset from the previous page." }
+      - { name: estimate_only, in: body, type: boolean, description: "Return what this call would cost, without charging or running it." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {estimate_only: true}
+
+  - name: sportsdatahq_nba_get_schedule
+    group: sportsdatahq.nba
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming NBA schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/nba/get_schedule
+    auth: default
+    params:
+      - { name: days, in: body, type: integer, description: "Days ahead (default 7); with date or from, the window length." }
+      - { name: team, in: body, type: string, description: "Team id or abbreviation." }
+      - { name: date, in: body, type: string, description: "Start the window on this day, YYYY-MM-DD, instead of today." }
+      - { name: date_from, in: body, api_name: "from", type: string, description: "From day, YYYY-MM-DD (with to, an exact range of up to 30 days)." }
+      - { name: date_to, in: body, api_name: "to", type: string, description: "To day, YYYY-MM-DD." }
+      - { name: team_id, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: team_name, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: league, in: body, type: string, enum: [nba, wnba, ncaam, ncaaw, nbl, gleague], description: "League. Defaults to nba. One of: nba, wnba, ncaam, ncaaw, nbl, gleague." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_nba_get_standings
+    group: sportsdatahq.nba
+    capabilities: [stats.ladder]
+    method: POST
+    read_only: true
+    summary: "NBA standings, optionally by season, conference or division."
+    base: default
+    path: /v1/nba/get_standings
+    auth: default
+    params:
+      - { name: season, in: body, type: string, description: "Season by the year it ends (default: the latest)." }
+      - { name: conference, in: body, type: string, description: "One conference: its id as returned here, or its plain name (East, Big Ten, Mountain West)." }
+      - { name: year, in: body, type: string, description: "Alias of season; season wins when both are given." }
+      - { name: league, in: body, type: string, enum: [nba, wnba, ncaam, ncaaw, nbl, gleague], description: "League. Defaults to nba. One of: nba, wnba, ncaam, ncaaw, nbl, gleague." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_nba_get_odds
+    group: sportsdatahq.nba
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "NBA market lines by game or date, with opening and closing snapshots. Priced per game returned, so check the cost before pulling a whole season."
+    base: default
+    path: /v1/nba/get_odds
+    auth: default
+    params:
+      - { name: game_id, in: body, type: string, description: "One game." }
+      - { name: date, in: body, type: string, description: "A day's games, YYYY-MM-DD (US Eastern), or a list or range of up to 7 days ('2026-12-02 to 2026-12-08'). With neither date nor game_id: today's games, or the nearest day with games." }
+      - { name: end_date, in: body, type: string, description: "With date: the last day of a range (YYYY-MM-DD, at most 7 days from date)." }
+      - { name: limit, in: body, type: integer, description: "With date: games per page (default and max 40)." }
+      - { name: offset, in: body, type: integer, description: "With date: page offset; use next_offset." }
+      - { name: league, in: body, type: string, enum: [nba, wnba, ncaam, ncaaw, nbl], description: "League. Defaults to nba. One of: nba, wnba, ncaam, ncaaw, nbl." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_mlb_get_schedule
+    group: sportsdatahq.mlb
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming MLB schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/mlb/get_schedule
+    auth: default
+    params:
+      - { name: days, in: body, type: integer, description: "Days ahead to cover." }
+      - { name: team, in: body, type: string, description: "Team id or abbreviation." }
+      - { name: date, in: body, type: string, description: "Start day, YYYY-MM-DD (US Eastern): the window runs days (default 7) from it, past or future." }
+      - { name: date_from, in: body, api_name: "from", type: string, description: "From date, YYYY-MM-DD." }
+      - { name: date_to, in: body, api_name: "to", type: string, description: "To date, YYYY-MM-DD (at most 30 days after from)." }
+      - { name: team_id, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: team_name, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: league, in: body, type: string, enum: [mlb, ncaabase, ncaasoft], description: "League. Defaults to mlb. One of: mlb, ncaabase, ncaasoft." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_mlb_get_standings
+    group: sportsdatahq.mlb
+    capabilities: [stats.ladder]
+    method: POST
+    read_only: true
+    summary: "MLB standings, optionally by season, conference or division."
+    base: default
+    path: /v1/mlb/get_standings
+    auth: default
+    params:
+      - { name: season, in: body, type: string, description: "Season (a year, e.g. 2025; default: the latest)." }
+      - { name: year, in: body, type: string, description: "Alias of season; season wins when both are given." }
+      - { name: league, in: body, type: string, enum: [mlb, ncaabase, ncaasoft], description: "League. Defaults to mlb. One of: mlb, ncaabase, ncaasoft." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_mlb_get_odds
+    group: sportsdatahq.mlb
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "MLB market lines by game or date, with opening and closing snapshots. Priced per game returned, so check the cost before pulling a whole season."
+    base: default
+    path: /v1/mlb/get_odds
+    auth: default
+    params:
+      - { name: game_id, in: body, type: string, description: "One game id." }
+      - { name: date, in: body, type: string, description: "A day's games, YYYY-MM-DD (US Eastern), or a list or range of up to 7 days ('2026-12-02 to 2026-12-08')." }
+      - { name: end_date, in: body, type: string, description: "With date: the last day of a range (YYYY-MM-DD, at most 7 days from date)." }
+      - { name: limit, in: body, type: integer, description: "With date: games per page (default and max 40)." }
+      - { name: offset, in: body, type: integer, description: "With date: page offset; use next_offset." }
+      - { name: league, in: body, type: string, enum: [mlb, ncaabase], description: "League. Defaults to mlb. One of: mlb, ncaabase." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_soccer_get_schedule
+    group: sportsdatahq.soccer
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming Soccer schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/soccer/get_schedule
+    auth: default
+    params:
+      - { name: days, in: body, type: integer, description: "Days ahead (default 7); with date or from, the window length." }
+      - { name: team, in: body, type: string, description: "Club id, abbreviation or name." }
+      - { name: date, in: body, type: string, description: "Start the window on this day, YYYY-MM-DD, instead of today." }
+      - { name: date_from, in: body, api_name: "from", type: string, description: "From day, YYYY-MM-DD (with to, an exact range of up to 30 days)." }
+      - { name: date_to, in: body, api_name: "to", type: string, description: "To day, YYYY-MM-DD." }
+      - { name: team_id, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: team_name, in: body, type: string, description: "Alias of team; team wins when both are given." }
+      - { name: league, in: body, type: string, enum: [soccer, mls, laliga, seriea, bundesliga, ligue1, ucl, championship, nwsl, ligamx, uel, uecl, eredivisie, primeira, scotland, brazil, argentina, worldcup, euro, copa, nations, friendlies, bundesliga2, laliga2, serieb, ligue2, libertadores, sudamericana, facup, eflcup, dfbpokal, copadelrey, coppaitalia, wwc, wcquefa, wcqconmebol, wcqconcacaf, wcqafc, wcqcaf, euroq, concacafnations, afcon, goldcup, weuro, superlig, saudi, greece, eliteserien, aleague, jleague, wsl, ligaf, belgium, denmark, league1, league2, russia], description: "League. Defaults to soccer. One of: soccer, mls, laliga, seriea, bundesliga, ligue1, ucl, championship, nwsl, ligamx, uel, uecl, eredivisie, primeira, scotland, brazil, argentina, worldcup, euro, copa, nations, friendlies, bundesliga2, laliga2, serieb, ligue2, libertadores, sudamericana, facup, eflcup, dfbpokal, copadelrey, coppaitalia, wwc, wcquefa, wcqconmebol, wcqconcacaf, wcqafc, wcqcaf, euroq, concacafnations, afcon, goldcup, weuro, superlig, saudi, greece, eliteserien, aleague, jleague, wsl, ligaf, belgium, denmark, league1, league2, russia." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_soccer_get_standings
+    group: sportsdatahq.soccer
+    capabilities: [stats.ladder]
+    method: POST
+    read_only: true
+    summary: "Soccer standings, optionally by season, conference or division."
+    base: default
+    path: /v1/soccer/get_standings
+    auth: default
+    params:
+      - { name: season, in: body, type: string, description: "Season by the year it starts: 2025 = 2025-26. MLS, the NWSL, Liga MX, Brazil and Argentina: the calendar year. The World Cup, Euros and Copa America: the tournament's year (Euro 2020 is 2020). Default: the latest." }
+      - { name: year, in: body, type: string, description: "Alias of season; season wins when both are given." }
+      - { name: league, in: body, type: string, enum: [soccer, mls, laliga, seriea, bundesliga, ligue1, ucl, championship, nwsl, uel, uecl, eredivisie, primeira, scotland, brazil, worldcup, euro, copa, nations, bundesliga2, laliga2, serieb, ligue2, libertadores, sudamericana, wwc, afcon, goldcup, weuro, superlig, saudi, greece, eliteserien, aleague, jleague, wsl, ligaf, belgium, denmark, league1, league2, russia], description: "League. Defaults to soccer. One of: soccer, mls, laliga, seriea, bundesliga, ligue1, ucl, championship, nwsl, uel, uecl, eredivisie, primeira, scotland, brazil, worldcup, euro, copa, nations, bundesliga2, laliga2, serieb, ligue2, libertadores, sudamericana, wwc, afcon, goldcup, weuro, superlig, saudi, greece, eliteserien, aleague, jleague, wsl, ligaf, belgium, denmark, league1, league2, russia." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_soccer_get_odds
+    group: sportsdatahq.soccer
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "Soccer market lines by game or date, with opening and closing snapshots. Priced per game returned, so check the cost before pulling a whole season."
+    base: default
+    path: /v1/soccer/get_odds
+    auth: default
+    params:
+      - { name: game_id, in: body, type: string, description: "One match." }
+      - { name: date, in: body, type: string, description: "A day's matches, YYYY-MM-DD (UTC), or a list or range of up to 7 days ('2026-12-02 to 2026-12-08'); 40 matches a page, offset for more." }
+      - { name: end_date, in: body, type: string, description: "With date: the last day of a range (YYYY-MM-DD, at most 7 days from date)." }
+      - { name: season, in: body, type: string, description: "A season of priced matches, by the year it starts (2025 = 2025-26; MLS, the NWSL, Liga MX, Brazil and Argentina: the calendar year)." }
+      - { name: team, in: body, type: string, description: "With season: one club's matches." }
+      - { name: limit, in: body, type: integer, description: "With season: matches per page (default 50). With date: up to 40." }
+      - { name: offset, in: body, type: integer, description: "With season or date: page offset; use next_offset." }
+      - { name: league, in: body, type: string, enum: [soccer, mls, laliga, seriea, bundesliga, ligue1, ucl, championship, nwsl, ligamx, uel, uecl, eredivisie, primeira, scotland, brazil, argentina, worldcup, euro, copa, nations, friendlies, bundesliga2, laliga2, serieb, ligue2, libertadores, sudamericana, facup, eflcup, dfbpokal, copadelrey, coppaitalia, wwc, wcquefa, wcqconmebol, wcqconcacaf, wcqafc, wcqcaf, euroq, concacafnations, afcon, goldcup, weuro, superlig, saudi, greece, eliteserien, aleague, jleague, wsl, ligaf, belgium, denmark, league1, league2, russia], description: "League. Defaults to soccer. One of: soccer, mls, laliga, seriea, bundesliga, ligue1, ucl, championship, nwsl, ligamx, uel, uecl, eredivisie, primeira, scotland, brazil, argentina, worldcup, euro, copa, nations, friendlies, bundesliga2, laliga2, serieb, ligue2, libertadores, sudamericana, facup, eflcup, dfbpokal, copadelrey, coppaitalia, wwc, wcquefa, wcqconmebol, wcqconcacaf, wcqafc, wcqcaf, euroq, concacafnations, afcon, goldcup, weuro, superlig, saudi, greece, eliteserien, aleague, jleague, wsl, ligaf, belgium, denmark, league1, league2, russia." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_tennis_get_schedule
+    group: sportsdatahq.tennis
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming Tennis schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/tennis/get_schedule
+    auth: default
+    params:
+      - { name: days, in: body, type: integer, description: "Days ahead (default 7)." }
+      - { name: date, in: body, type: string, description: "Start day, YYYY-MM-DD (UTC): the window runs days (default 7) from it, past or future." }
+      - { name: date_from, in: body, api_name: "from", type: string, description: "From date, YYYY-MM-DD." }
+      - { name: date_to, in: body, api_name: "to", type: string, description: "To date, YYYY-MM-DD (at most 30 days after from)." }
+      - { name: league, in: body, type: string, enum: [tennis, wta], description: "League. Defaults to tennis. One of: tennis, wta." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_tennis_get_rankings
+    group: sportsdatahq.tennis
+    capabilities: [stats.ladder]
+    method: POST
+    read_only: true
+    summary: "Tennis player rankings by season, week or date."
+    base: default
+    path: /v1/tennis/get_rankings
+    auth: default
+    params:
+      - { name: season, in: body, type: string, description: "Year." }
+      - { name: week, in: body, type: integer, description: "Week number of the season." }
+      - { name: date, in: body, type: string, description: "The list in force on this date, YYYY-MM-DD." }
+      - { name: player_id, in: body, type: string, description: "One player's ranking history instead of a list." }
+      - { name: limit, in: body, type: integer, description: "Max rows of a list (default 100), or with player_id the newest weeks of his history (default all)." }
+      - { name: year, in: body, type: string, description: "Alias of season; season wins when both are given." }
+      - { name: league, in: body, type: string, enum: [tennis, wta], description: "League. Defaults to tennis. One of: tennis, wta." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_tennis_get_odds
+    group: sportsdatahq.tennis
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "Tennis market lines by game or date, with opening and closing snapshots. Priced per game returned, so check the cost before pulling a whole season."
+    base: default
+    path: /v1/tennis/get_odds
+    auth: default
+    params:
+      - { name: match_id, in: body, type: string, description: "One match, e.g. '157774' (the Wimbledon 2025 men's final)." }
+      - { name: tournament_id, in: body, type: string, description: "Every match of a tournament edition, paged, e.g. '188-2025'." }
+      - { name: date, in: body, type: string, description: "Every match on a day, YYYY-MM-DD (UTC), or a list or range of up to 7 days ('2026-12-02 to 2026-12-08'), paged; only matches with lines." }
+      - { name: end_date, in: body, type: string, description: "With date: the last day of a range (YYYY-MM-DD, at most 7 days from date)." }
+      - { name: limit, in: body, type: integer, description: "Tournament calls: matches per page (default 10, max 50)." }
+      - { name: offset, in: body, type: integer, description: "Tournament calls: matches to skip, from next_offset." }
+      - { name: league, in: body, type: string, enum: [tennis, wta], description: "League. Defaults to tennis. One of: tennis, wta." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_golf_get_schedule
+    group: sportsdatahq.golf
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming Golf schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/golf/get_schedule
+    auth: default
+    params:
+      - { name: days, in: body, type: integer, description: "Days ahead (default 30, max 365)." }
+      - { name: date, in: body, type: string, description: "Start day, YYYY-MM-DD: the window runs days (default 30) from it, past or future." }
+      - { name: date_from, in: body, api_name: "from", type: string, description: "From date, YYYY-MM-DD." }
+      - { name: date_to, in: body, api_name: "to", type: string, description: "To date, YYYY-MM-DD (at most 365 days after from)." }
+      - { name: league, in: body, type: string, enum: [golf, lpga, liv, dpwt, kornferry], description: "League. Defaults to golf. One of: golf, lpga, liv, dpwt, kornferry." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_golf_get_winner_odds
+    group: sportsdatahq.golf
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "Golf tournament winner prices for the majors, opening and latest, with implied probability."
+    base: default
+    path: /v1/golf/get_winner_odds
+    auth: default
+    params:
+      - { name: tournament_id, in: body, type: string, description: "A major's tournament id from list_tournaments (major: true)." }
+      - { name: season, in: body, type: string, description: "Season year, e.g. 2025: all four majors of that season (the 2020 U.S. Open and the November 2020 Masters are season 2021)." }
+      - { name: major, in: body, type: string, enum: [masters, pga_championship, us_open, the_open], description: "Only this major (with season, or alone for every year)." }
+      - { name: player_id, in: body, type: string, description: "Player id from search_players: this golfer across the majors he was priced for." }
+      - { name: bookmaker, in: body, type: string, description: "Filter to one bookmaker by its lowercase key." }
+      - { name: limit, in: body, type: integer, description: "Golfers per tournament, favourites first (default 20, max 200). Ignored with player_id." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {major: masters}
+
+  - name: sportsdatahq_mma_get_schedule
+    group: sportsdatahq.mma
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming MMA schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/mma/get_schedule
+    auth: default
+    params:
+      - { name: days, in: body, type: integer, description: "Days ahead (default 30, max 180)." }
+      - { name: date, in: body, type: string, description: "Start day, YYYY-MM-DD: the window runs days (default 30) from it, past or future." }
+      - { name: date_from, in: body, api_name: "from", type: string, description: "From date, YYYY-MM-DD." }
+      - { name: date_to, in: body, api_name: "to", type: string, description: "To date, YYYY-MM-DD (at most 180 days after from)." }
+      - { name: league, in: body, type: string, enum: [mma, pfl, bellator], description: "League. Defaults to mma. One of: mma, pfl, bellator." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_mma_get_odds
+    group: sportsdatahq.mma
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "MMA market lines by game or date, with opening and closing snapshots. Priced per game returned, so check the cost before pulling a whole season."
+    base: default
+    path: /v1/mma/get_odds
+    auth: default
+    params:
+      - { name: bout_id, in: body, type: string, description: "One fight." }
+      - { name: event_id, in: body, type: string, description: "A whole card." }
+      - { name: date, in: body, type: string, description: "Every card on a day, YYYY-MM-DD, or a list or range of up to 7 days ('2026-12-02 to 2026-12-08'); 40 fights a page, offset for more." }
+      - { name: end_date, in: body, type: string, description: "With date: the last day of a range (YYYY-MM-DD, at most 7 days from date)." }
+      - { name: limit, in: body, type: integer, description: "With date: fights per page (default and max 40)." }
+      - { name: offset, in: body, type: integer, description: "With date: page offset; use next_offset." }
+      - { name: league, in: body, type: string, enum: [mma, pfl, bellator], description: "League. Defaults to mma. One of: mma, pfl, bellator." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
+
+  - name: sportsdatahq_cricket_get_schedule
+    group: sportsdatahq.cricket
+    capabilities: [sport.fixtures_by_date]
+    method: POST
+    read_only: true
+    summary: "Upcoming Cricket schedule for the next N days, or a date or range. Includes a consensus market line where one exists."
+    base: default
+    path: /v1/cricket/get_schedule
+    auth: default
+    params:
+      - { name: competition, in: body, type: string, description: "Competition key, e.g. bbl, ipl, test, t20i." }
+      - { name: team_id, in: body, type: string, description: "Team id from list_teams." }
+      - { name: days, in: body, type: integer, description: "Days ahead (default 7)." }
+      - { name: gender, in: body, type: string, enum: [male, female], description: "Gender." }
+      - { name: include_live, in: body, type: boolean, description: "Include matches in progress (default true)." }
+      - { name: team, in: body, type: string, description: "Alias of team_id; team_id wins when both are given." }
+      - { name: team_name, in: body, type: string, description: "Alias of team_id; team_id wins when both are given." }
+      - { name: league, in: body, type: string, enum: [cricket, test, odi, t20i, ipl, bbl, psl, cpl, blast, hundred, sa20, ilt20, county, wbbl, wpl, hundred_women], description: "League. Defaults to cricket. One of: cricket, test, odi, t20i, ipl, bbl, psl, cpl, blast, hundred, sa20, ilt20, county, wbbl, wpl, hundred_women." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {days: 7}
+
+  - name: sportsdatahq_cricket_get_odds
+    group: sportsdatahq.cricket
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "Cricket market lines by game or date, with opening and closing snapshots. Priced per game returned, so check the cost before pulling a whole season."
+    base: default
+    path: /v1/cricket/get_odds
+    auth: default
+    params:
+      - { name: match_id, in: body, type: string, description: "Match id from get_matches." }
+      - { name: competition, in: body, type: string, description: "Competition key from list_competitions (ipl, bbl, test, odi, t20i, ...)." }
+      - { name: season, in: body, type: string, description: "Season year." }
+      - { name: date, in: body, type: string, description: "A day of the match (YYYY-MM-DD), or a list or range of up to 7 days ('2026-12-02 to 2026-12-08'): every priced match on the slate, grouped by match." }
+      - { name: end_date, in: body, type: string, description: "With date: the last day of a range (YYYY-MM-DD, at most 7 days from date)." }
+      - { name: limit, in: body, type: integer, description: "Max matches (default 20)." }
+      - { name: league, in: body, type: string, enum: [cricket, test, odi, t20i, ipl, bbl, psl, cpl, blast, hundred, sa20, ilt20, county, wbbl, wpl, hundred_women], description: "League. Defaults to cricket. One of: cricket, test, odi, t20i, ipl, bbl, psl, cpl, blast, hundred, sa20, ilt20, county, wbbl, wpl, hundred_women." }
+    response_hint: "JSON object with the rows for this query. Shape not yet verified against a live keyed response."
+    examples:
+      - description: "Default call"
+        params: {}
