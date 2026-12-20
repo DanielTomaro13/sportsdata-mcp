@@ -51,6 +51,7 @@ provider:
       header: Cookie
       env: FPL_SESSION_COOKIE
       optional: true
+      required_for_access: true
   defaults:
     rate_limit_rps: 2
     request_timeout_seconds: 30

@@ -593,36 +593,8 @@ class HTTPClient:
             if not (os.environ.get(name) or (self._secrets or {}).get(name))
         }
 
-    def _guard_status_and_size(self, r: httpx.Response) -> None:
-        """Status + size checks shared by the JSON and CSV decoders."""
-        if r.status_code == 429:
-            log.warning("rate-limited (provider=%s, HTTP 429)", self._provider.id)
-            raise ToolError(
-                f"{self._provider.id} rate-limited the request (HTTP 429). Wait and retry; "
-                f"the per-provider rate limiter normally prevents this.",
-                recoverable=True,
-                code="HTTP_429",
-            )
-        if r.status_code >= 400:
-            log_at = log.error if r.status_code >= 500 else log.warning
-            log_at("HTTP %d (provider=%s): %s", r.status_code, self._provider.id, _snippet(r, 120))
-            raise ToolError(
-                f"{self._provider.id} returned HTTP {r.status_code}. Body starts: {_snippet(r)}",
-                recoverable=r.status_code >= 500,
-                code=f"HTTP_{r.status_code}",
-            )
-        if self._max_bytes > 0 and len(r.content) > self._max_bytes:
-            raise ToolError(
-                f"{self._provider.id} response is {len(r.content):,} bytes, over the configured cap "
-                f"(limit {self._max_bytes:,}). Narrow the query (date range, pageSize, filters) and retry.",
-                recoverable=True,
-                code="RESPONSE_TOO_LARGE",
-            )
-
-    def _decode(self, r: httpx.Response, *, skip_size_check: bool = False) -> dict | list:
-        # 1. Status guard — surface bot-blocks / rate-limits / server errors as clean
-        #    ToolErrors first, so an HTTP error reports its status (HTTP_503 etc.) rather
-        #    than masquerading as RESPONSE_TOO_LARGE when the error body happens to be big.
+    def _guard_status(self, r: httpx.Response) -> None:
+        """Status guard shared by JSON, CSV and XML decoders."""
         if r.status_code == 429:
             log.warning("rate-limited (provider=%s, HTTP 429)", self._provider.id)
             raise ToolError(
@@ -662,6 +634,23 @@ class HTTPClient:
                 recoverable=r.status_code >= 500,
                 code=f"HTTP_{r.status_code}",
             )
+
+    def _guard_status_and_size(self, r: httpx.Response) -> None:
+        """Status + size checks shared by the CSV and XML decoders."""
+        self._guard_status(r)
+        if self._max_bytes > 0 and len(r.content) > self._max_bytes:
+            raise ToolError(
+                f"{self._provider.id} response is {len(r.content):,} bytes, over the configured cap "
+                f"(limit {self._max_bytes:,}). Narrow the query (date range, pageSize, filters) and retry.",
+                recoverable=True,
+                code="RESPONSE_TOO_LARGE",
+            )
+
+    def _decode(self, r: httpx.Response, *, skip_size_check: bool = False) -> dict | list:
+        # 1. Status guard — surface bot-blocks / rate-limits / server errors as clean
+        #    ToolErrors first, so an HTTP error reports its status (HTTP_503 etc.) rather
+        #    than masquerading as RESPONSE_TOO_LARGE when the error body happens to be big.
+        self._guard_status(r)
 
         # 2. Size guard — for a 2xx body, refuse to dump megabytes into the model's
         #    context. A non-positive cap (max_response_bytes <= 0) disables it entirely.

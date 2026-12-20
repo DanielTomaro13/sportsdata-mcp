@@ -16,6 +16,7 @@
 # — geo/bot-blocked from cloud IPs (403 / bot challenge / edge 503):
 betfair
 betr
+dabble
 entain
 sportsbet
 supercoach

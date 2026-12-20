@@ -119,7 +119,7 @@ async def test_every_tool_states_its_auth_requirement(all_tools):
     need. Both are answerable without a round trip."""
     silent = [t.name for t in all_tools if "Auth:" not in (t.description or "")]
     # Meta-tools touch no provider, so they have nothing to declare.
-    silent = [n for n in silent if not n.startswith(("list_", "sportsdata_"))]
+    silent = [n for n in silent if not n.startswith(("list_", "search_", "sportsdata_"))]
     assert not silent, f"tools that do not state their auth requirement: {silent[:10]}"
 
 

@@ -39,6 +39,9 @@ provider:
   doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/UFC.md"
   base_urls:
     default: https://www.ufc.com/jsonapi
+    # Official UFC live stats CloudFront CDN (verified 200 OK 2026-12-20 even after ufc.com
+    # began 302-redirecting Drupal /jsonapi/* requests to /search).
+    live: https://d29dxerjsp82wz.cloudfront.net/api/v3
   default_headers:
     User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
     Accept: "application/vnd.api+json"
@@ -55,7 +58,36 @@ provider:
     retry_backoff_seconds: 2.0
 
 endpoints:
-  # ─── Events ───────────────────────────────────────────────────────────
+  # ─── Live CloudFront v3 (verified working 2026-12-20) ─────────────────
+  - name: ufc_live_event
+    group: ufc.events
+    capabilities: [sport.match_detail, sport.match_score]
+    summary: "Official UFC CloudFront live/completed event detail: full fight card, bout order, fighters, results, methods and venue."
+    base: live
+    path: /event/live/{eventId}.json
+    auth: default
+    params:
+      - { name: eventId, in: path, type: integer, required: true, description: "Numeric UFC event id (e.g. 1256 for UFC 316: Dvalishvili vs. O'Malley 2)." }
+    response_hint: "{LiveEventDetail:{EventId, Name, StartTime, Status, Location:{City, State, Country, Venue}, FightCard:[{FightId, FightOrder, Status, WeightClass, Fighters:[...], Result:{Method, EndingRound, EndingTime}}]}}"
+    examples:
+      - description: "Completed UFC 316 event card"
+        params: {eventId: 1256}
+
+  - name: ufc_live_fight
+    group: ufc.events
+    capabilities: [sport.match_boxscore, stats.player_match]
+    summary: "Official UFC CloudFront round-by-round fight statistics (strikes by target/position, takedowns, control time) for one bout."
+    base: live
+    path: /fight/live/{fightId}.json
+    auth: default
+    params:
+      - { name: fightId, in: path, type: integer, required: true, description: "Numeric UFC fight id from ufc_live_event's FightCard[].FightId (e.g. 9371)." }
+    response_hint: "{LiveFightDetail:{FightId, EventId, Status, WeightClass, Result:{...}, Fighters:[...], RoundStats:[...]}}"
+    examples:
+      - description: "Completed UFC bout round-by-round stats"
+        params: {fightId: 9371}
+
+  # ─── Events (Drupal JSON:API — note: ufc.com began 302-redirecting /jsonapi/* in Dec 2026) ──
   - name: ufc_events
     group: ufc.events
     capabilities: [sport.fixtures_by_date, sport.competitions_list]

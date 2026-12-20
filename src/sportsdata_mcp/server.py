@@ -1,9 +1,10 @@
 """FastMCP bootstrap.
 
-Builds the server from packaged specs + resolved config, registers the three
-always-on meta-tools (`list_available_groups`, `list_tools_by_capability`,
-`list_resources`), the `sportsdata://capabilities` resource, then every enabled
-provider tool/resource via `registry.register_all`.
+Builds the server from packaged specs + resolved config, registers the always-on
+meta-tools (`list_available_groups`, `list_tools_by_capability`, `search_tools`,
+`list_resources`, `sportsdata_session_stats`, `sportsdata_feedback`), the
+`sportsdata://capabilities` resource, then every enabled provider tool/resource via
+`registry.register_all`.
 """
 
 from __future__ import annotations
@@ -28,8 +29,8 @@ from .licence import resolve_licensed_groups, revalidation_loop, set_live_groups
 from .prompts import register_prompts
 from .registry import _READ_ONLY, Registered, register_all
 from .resources.builders import register_capabilities_resource
-from .spec import Dispatcher, Endpoint, Spec
-from .spec_loader import expand_wildcard_groups, load_all_specs, load_capabilities
+from .spec import Dispatcher, Endpoint, Spec, auth_env_names
+from .spec_loader import PRESETS, all_groups, expand_wildcard_groups, load_all_specs, load_capabilities
 
 log = logging.getLogger("sportsdata_mcp.server")
 
@@ -68,37 +69,22 @@ def _build_capability_index(specs: list[Spec], enabled: set[str]) -> dict[str, l
 
 
 def _all_groups(specs: list[Spec]) -> dict[str, dict]:
-    out: dict[str, dict] = {}
-    for spec in specs:
-        for tool in spec.all_tools():
-            entry = out.setdefault(tool.group, {"provider": spec.provider.id, "tools": 0, "description": ""})
-            entry["tools"] += 1
-            if not entry["description"]:
-                entry["description"] = (tool.summary.splitlines()[0] if tool.summary else "")[:120]
-    return out
+    return all_groups(specs)
 
 
 def _provider_auth(specs: list[Spec]) -> dict[str, dict]:
     """Per provider: which env-var secrets its auth needs, and whether they're
     REQUIRED (the provider won't work without them) or OPTIONAL (it works anonymously
-    and a key only lifts limits — e.g. Kalshi). A client surfaces this as
-    'ready / needs-key' without probing live. Env NAMES only — never values."""
+    and a key only lifts limits or unlocks private/account features). A client surfaces
+    this as 'ready / needs-key' without probing live. Env NAMES only — never values."""
     out: dict[str, dict] = {}
     for spec in specs:
-        envs: set[str] = set()
-        optional = False
-        for auth in spec.provider.auth.values():
-            kind = getattr(auth, "type", "none")
-            if kind == "none":
-                continue
-            if kind == "kalshi_rsa":  # public data works anonymously; a key only raises limits
-                optional = True
-            for fname, value in auth.model_dump().items():
-                if value and (fname == "env" or fname.endswith("_env")):
-                    envs.add(str(value))
+        envs = sorted(auth_env_names(spec.provider))
+        required = bool(spec.provider.requires_user_key)
+        optional = bool(envs) and not required
         out[spec.provider.id] = {
-            "auth_env": sorted(envs),
-            "auth_required": bool(envs) and not optional,
+            "auth_env": envs,
+            "auth_required": required,
             "auth_optional": optional,
         }
     return out
@@ -192,19 +178,19 @@ def build_server(cfg: Config | None = None, specs_dir: Path | None = None) -> tu
     # there is heavy overlap, and the guidance a model needs about CHOOSING between them
     # is the same for all of them. Inlining it per tool cost ~12k tokens a session.
     instructions = (
-        "Live sports data and cross-book betting odds across many providers.\n\n"
+        "Live sports data, analytics and cross-book betting odds across many providers.\n\n"
         "Choosing a tool: several providers often answer the same question. Every tool is "
         "tagged with provider-agnostic capability slugs (e.g. `sport.fixtures_by_date`, "
-        "`stats.ladder`), and `list_tools_by_capability` lists the alternatives for one — "
-        "use it when you need to compare providers or when the obvious tool returns "
-        "nothing. `list_available_groups` shows what is enabled and what each provider "
-        "needs.\n\n"
-        "Prefer an official league feed (mlb, nhl, nba, premierleague, afl, nrl) for that "
-        "league's own data, and a bookmaker or aggregator for prices. A tool whose "
-        "description says its shape is unverified was documented from the vendor's docs "
-        "rather than a live response — read the payload you actually receive.\n\n"
-        "All tools are read-only GETs against third-party APIs. Some need a key you supply "
-        "yourself; each such tool names the environment variable in its description."
+        "`stats.ladder`, `sport.prices`). Use `list_tools_by_capability` to compare "
+        "alternatives, `search_tools` to find tools by keyword, and `list_available_groups` "
+        "to inspect enabled groups, presets and auth requirements.\n\n"
+        "Prefer an official league feed (mlb, nhl, nba, premierleague, uefa, afl, nrl, "
+        "worldrugby) for that league's own data, and a bookmaker, exchange or aggregator "
+        "for prices. A tool whose description says its shape is unverified was documented "
+        "from the vendor's docs rather than a live response — read the payload you receive.\n\n"
+        "Default tools are read-only against third-party APIs; write tools (`*.write`, "
+        "readOnlyHint=false) are opt-in by exact group name. Keyed tools name their "
+        "environment variable in their description."
     )
     mcp = FastMCP("sportsdata-mcp", version=__version__, lifespan=lifespan, instructions=instructions)
 
@@ -213,19 +199,27 @@ def build_server(cfg: Config | None = None, specs_dir: Path | None = None) -> tu
     cap_index = _build_capability_index(specs, enabled)
 
     # ── Meta-tools (always registered) ──
+    preset_summary = {
+        preset: {
+            "groups": len(resolved := expand_wildcard_groups([preset], specs)),
+            "providers": len({g.split(".")[0] for g in resolved}),
+            "tools": sum(groups[g]["tools"] for g in resolved if g in groups),
+        }
+        for preset in PRESETS
+    }
+
     @mcp.tool(annotations=_READ_ONLY)
     def list_available_groups() -> dict:
         """List every tool group across all providers, which are currently enabled,
-        and each provider's auth requirements (env-var names + required/optional).
-
-        On a fresh install (no groups enabled) this is the only functional tool, so
-        the model can guide the user to enable what they want in sportsdata-mcp.yaml.
+        available presets, and each provider's auth requirements (env-var names +
+        required/optional).
         """
         return {
             "enabled": sorted(enabled),
             "available": groups,
+            "presets": preset_summary,
             "providers": provider_auth,
-            "hint": "Edit sportsdata-mcp.yaml `enabled_groups` (or SPORTSDATA_MCP_GROUPS) and restart.",
+            "hint": "Edit sportsdata-mcp.yaml `enabled_groups` (or SPORTSDATA_MCP_GROUPS / `--groups`) and restart.",
         }
 
     @mcp.tool(annotations=_READ_ONLY)
@@ -235,14 +229,20 @@ def build_server(cfg: Config | None = None, specs_dir: Path | None = None) -> tu
             Field(description="A capability slug, e.g. `sport.fixtures_by_date` or `stats.ladder`. "
                               "Omit to list every capability with the tools that expose it."),
         ] = None,
+        provider: Annotated[
+            str | None,
+            Field(description="Optional provider id filter (e.g. `nba`, `matchbook`) to narrow results."),
+        ] = None,
     ) -> dict:
         """Discover tools by capability — the unit of cross-provider comparison.
 
         Given a slug like 'sport.event_markets', returns every enabled tool exposing
         it across providers. Pass no argument for the full capability → tools map.
         """
+        from difflib import get_close_matches
 
         def _render(entries: list[_CapEntry]) -> list[dict]:
+            filtered = [e for e in entries if provider is None or e.provider == provider]
             return [
                 {
                     "provider": e.provider,
@@ -250,17 +250,83 @@ def build_server(cfg: Config | None = None, specs_dir: Path | None = None) -> tu
                     "summary": e.summary,
                     "args_required": e.args_required,
                 }
-                for e in entries
+                for e in filtered
             ]
 
         if capability is None:
-            return {cap: _render(entries) for cap, entries in sorted(cap_index.items())}
+            out_map = {cap: rendered for cap, entries in sorted(cap_index.items()) if (rendered := _render(entries))}
+            return out_map
         entries = cap_index.get(capability, [])
-        return {
+        resp: dict[str, object] = {
             "capability": capability,
             "tools": _render(entries),
             "hint": "Call all tools concurrently and compare the snapshots; do not assume normalised schemas.",
         }
+        if not entries:
+            known = sorted(catalogue.by_id())
+            if capability not in catalogue.by_id():
+                resp["closest_capabilities"] = get_close_matches(capability, known, n=5, cutoff=0.4)
+        return resp
+
+    # Pre-indexed enabled tools for fast keyword discovery in large catalogues.
+    enabled_tool_index: list[dict[str, object]] = []
+    for spec in specs:
+        for tool in spec.all_tools():
+            if tool.group not in enabled:
+                continue
+            first_line = tool.summary.strip().splitlines()[0] if tool.summary else ""
+            enabled_tool_index.append({
+                "tool": tool.name,
+                "provider": spec.provider.id,
+                "display_name": spec.provider.display_name,
+                "group": tool.group,
+                "capabilities": list(tool.capabilities),
+                "summary": first_line,
+                "args_required": _args_required(tool),
+                "_haystack": " ".join([
+                    tool.name,
+                    spec.provider.id,
+                    spec.provider.display_name,
+                    tool.group,
+                    " ".join(tool.capabilities),
+                    tool.summary or "",
+                ]).lower(),
+            })
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def search_tools(
+        query: Annotated[str, Field(description="Keyword(s) to search for across enabled tool names, summaries, providers and capabilities (e.g. 'xg', 'rugby rankings', 'sgm price', 'statcast').")],
+        provider: Annotated[str | None, Field(description="Optional provider id filter (e.g. 'nflverse', 'matchbook').")] = None,
+        capability: Annotated[str | None, Field(description="Optional exact capability slug filter (e.g. 'sport.prices').")] = None,
+        limit: Annotated[int, Field(description="Maximum matches to return (1-50, default 20).")] = 20,
+    ) -> dict:
+        """Search enabled tools by keyword without scanning the entire tool catalogue.
+
+        Matches every space-separated term against tool name, provider name, group,
+        capability tags and summary, scoring name/provider hits highest.
+        """
+        terms = [t for t in query.lower().split() if t]
+        cap_limit = max(1, min(limit, 50))
+        scored: list[tuple[int, dict[str, object]]] = []
+        for item in enabled_tool_index:
+            if provider and item["provider"] != provider:
+                continue
+            caps = cast(list[str], item["capabilities"])
+            if capability and capability not in caps:
+                continue
+            hay = cast(str, item["_haystack"])
+            if terms and not all(term in hay for term in terms):
+                continue
+            name = cast(str, item["tool"]).lower()
+            prov = cast(str, item["provider"]).lower()
+            score = sum(3 for t in terms if t in name) + sum(2 for t in terms if t in prov) + len(terms)
+            scored.append((score, item))
+        scored.sort(key=lambda pair: (-pair[0], cast(str, pair[1]["tool"])))
+        matches = [
+            {k: v for k, v in item.items() if not k.startswith("_")}
+            for _, item in scored[:cap_limit]
+        ]
+        return {"query": query, "total_matches": len(scored), "tools": matches}
 
     registered = register_all(mcp, specs, cfg)
     holder["registered"] = registered

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import textwrap
+from pathlib import Path
+
+import pytest
 
 from sportsdata_mcp.config import (
     MAX_RESPONSE_BYTES_DEFAULT,
@@ -10,6 +13,12 @@ from sportsdata_mcp.config import (
     Config,
     load_config,
 )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
 
 
 def test_defaults_when_no_file(tmp_path, monkeypatch):

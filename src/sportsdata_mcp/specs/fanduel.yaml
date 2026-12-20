@@ -153,7 +153,7 @@ dispatchers:
     kind: templated_rest
     # sport.same_game_multi because event_page surfaces the SGP-ELIGIBLE MARKETS via
     # `sgmMarket` — the same reason dabble_fixture_details and unibet_kambi_call carry it.
-    # It does NOT price a combination; no FanDuel tool does.
+    # For pricing a custom combination, use fanduel_sgp_price.
     capabilities: [sport.event_markets, sport.match_detail, sport.competition_screen, sport.in_play, sport.same_game_multi, content.promo]
     summary: |
       Fetch a FanDuel Sportsbook (US, NJ) REST resource by operation name. Carries
@@ -198,11 +198,11 @@ dispatchers:
           with `isSameGameMulti: true` in `layout.tabs`, titled "Same Game Parlay™"
           pre-match and "Live SGP" in-play.
 
-          THIS GIVES YOU THE LEGS, NOT A COMBINED PRICE. FanDuel's SGP pricer is not
-          modelled — see documentation/FanDuel.md. A thin event returns very little (an
-          NFL preseason game had 3 markets and 2 tabs) while its SGP card still reports
-          `attachmentsFullyLoaded: false`, so a small market count is not evidence the
-          event has no SGP.
+          THIS GIVES YOU THE LEGS, NOT A COMBINED PRICE — pass the selected marketId and
+          selectionId pairs to `fanduel_sgp_price` for a combined SGP quote. A thin event
+          returns very little (an NFL preseason game had 3 markets and 2 tabs) while its
+          SGP card still reports `attachmentsFullyLoaded: false`, so a small market count
+          is not evidence the event has no SGP.
       - name: inplay_counter
         path: /sbapi/in-play/counter
         query_params: [includeTabs, timezone]

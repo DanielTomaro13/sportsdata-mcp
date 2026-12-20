@@ -63,6 +63,7 @@ provider:
       grant: refresh_token
       refresh_token_env: ENTAIN_REFRESH_TOKEN
       optional: true
+      required_for_access: true
   # Used by `sportsdata-mcp refresh-hashes entain`: operation documents are
   # extracted from the current production JS bundle, printed, hashed, and
   # registered with the gateway; the printed texts land in

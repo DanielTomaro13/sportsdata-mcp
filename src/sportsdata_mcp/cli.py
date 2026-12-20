@@ -63,6 +63,10 @@ def cli(ctx: click.Context, config_path: Path | None, verbose: bool) -> None:
 
 @cli.command()
 @click.option(
+    "--groups", "groups_opt", default=None,
+    help="Comma-separated group selectors or presets (overrides SPORTSDATA_MCP_GROUPS and config file).",
+)
+@click.option(
     "--http", "use_http", is_flag=True, envvar="SPORTSDATA_MCP_HTTP",
     help="Serve over HTTP instead of stdio (for remote clients / hosting).",
 )
@@ -79,11 +83,20 @@ def cli(ctx: click.Context, config_path: Path | None, verbose: bool) -> None:
     help="HTTP port.",
 )
 @click.pass_context
-def serve(ctx: click.Context, use_http: bool, transport: str | None, host: str, port: int) -> None:
+def serve(
+    ctx: click.Context,
+    groups_opt: str | None,
+    use_http: bool,
+    transport: str | None,
+    host: str,
+    port: int,
+) -> None:
     """Start the MCP server. Defaults to stdio (what Claude Desktop / Cursor expect)."""
     from .server import serve_http, serve_stdio
 
     cfg = load_config(explicit_path=ctx.obj.get("config_path"))
+    if groups_opt is not None:
+        cfg.enabled_groups = [g.strip() for g in groups_opt.split(",") if g.strip()]
     chosen = transport or ("http" if use_http else "stdio")
     if chosen == "stdio":
         serve_stdio(cfg)
@@ -130,7 +143,7 @@ def list_groups() -> None:
         resolved = expand_wildcard_groups([preset], specs)
         tools = sum(groups[g]["tools"] for g in resolved if g in groups)
         provs = len({g.split(".")[0] for g in resolved})
-        click.echo(f"  {preset:<{pw}}  {len(resolved):>2} groups · {provs:>2} providers · {tools:>3} tools")
+        click.echo(f"  {preset:<{pw}}  {len(resolved):>3} groups · {provs:>2} providers · {tools:>4} tools")
     click.echo("")
     click.echo("Selectors: '*' all · 'espn' or 'espn.*' one provider · '-twitter' to exclude")
     click.echo("  e.g. SPORTSDATA_MCP_GROUPS='free,-espnfantasy'  or  '*,-twitter,-datagolf'")
@@ -140,9 +153,9 @@ def list_groups() -> None:
 @click.argument("specs", nargs=-1, type=click.Path(path_type=Path))
 def lint(specs: tuple[Path, ...]) -> None:
     """Validate specs against the schema + capability catalogue. Exit nonzero on failure."""
-    # `specs` args are accepted for parity with the documented CLI; linting always
-    # runs over the packaged specs dir so cross-spec checks see every provider.
-    errors, warnings = lint_specs()
+    # If a single directory is passed, lint that specs directory; otherwise lint the packaged specs.
+    specs_dir = specs[0] if len(specs) == 1 and specs[0].is_dir() else None
+    errors, warnings = lint_specs(specs_dir)
     for w in warnings:
         click.echo(click.style(f"warning: {w}", fg="yellow"), err=True)
     for e in errors:
@@ -154,14 +167,20 @@ def lint(specs: tuple[Path, ...]) -> None:
 
 
 @cli.command()
+@click.option(
+    "--groups", "groups_opt", default=None,
+    help="Comma-separated group selectors or presets (overrides SPORTSDATA_MCP_GROUPS and config file).",
+)
 @click.pass_context
-def doctor(ctx: click.Context) -> None:
+def doctor(ctx: click.Context, groups_opt: str | None) -> None:
     """Per-provider reachability + auth + REST-contract check. Exit nonzero on failure."""
     import asyncio
 
     from .doctor import run_doctor
 
     cfg = load_config(explicit_path=ctx.obj.get("config_path"))
+    if groups_opt is not None:
+        cfg.enabled_groups = [g.strip() for g in groups_opt.split(",") if g.strip()]
     specs = load_all_specs()
     ok = asyncio.run(run_doctor(cfg, specs, echo=lambda s: click.echo(s, err=True)))
     raise SystemExit(0 if ok else 1)
@@ -493,15 +512,18 @@ def connect(provider: str | None, manual: bool) -> None:
     from . import connect as conn_mod
 
     if not provider:
-        click.echo("Providers that need a credential:\n")
+        click.echo("Browser-cookie providers that `connect` can configure:\n")
         for pid, label, have in conn_mod.status():
             mark = click.style("✓ connected", fg="green") if have else click.style("· not connected", fg="yellow")
-            click.echo(f"  {pid:<14} {label:<34} {mark}")
-        click.echo("\nEverything else needs nothing at all.")
+            click.echo(f"  {pid:<16} {label:<34} {mark}")
+        click.echo("\nOther providers either need no key or read an API key from your environment.")
         click.echo(f"Connect one with:  sportsdata-mcp connect {next(iter(conn_mod.CONNECTORS))}")
         return
 
-    c = conn_mod.CONNECTORS.get(provider)
+    c = conn_mod.CONNECTORS.get(provider) or next(
+        (conn for conn in conn_mod.CONNECTORS.values() if conn.provider == provider),
+        None,
+    )
     if c is None:
         raise click.ClickException(
             f"'{provider}' does not need connecting, or is not supported yet. "

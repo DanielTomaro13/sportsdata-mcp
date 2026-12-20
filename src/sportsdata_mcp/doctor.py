@@ -58,21 +58,53 @@ def _default_args(ep: Endpoint) -> dict:
     return {p.name: p.default for p in ep.params if p.default is not None}
 
 
+def _is_mutating(ep: Endpoint) -> bool:
+    """True for any endpoint that could change remote state — doctor must never fire these."""
+    return ep.group.endswith(".write") or (ep.method != "GET" and ep.read_only is not True)
+
+
 def _pick_endpoint_probe(endpoints: list[Endpoint]) -> tuple[Endpoint | None, dict | None]:
-    """Choose a representative endpoint + args. Prefer an example, then a no-required-param call.
-    In both cases seed the param defaults so the probe matches a real call."""
-    in_group = endpoints
-    for ep in in_group:
+    """Choose a representative read-only endpoint + args.
+
+    Priority order:
+      1. Cacheable GET with an example (e.g. OpenF1's filtered `/meetings` over huge `/weather`)
+      2. Cacheable GET with no required params (beats ephemeral `never_cache` pricers and POSTs)
+      3. `never_cache` GET with an example (keeps live-only groups like `puntersedge.racing`)
+      4. `never_cache` GET with no required params
+      5. `read_only: true` non-GET with an example (keeps POST-only specs like Firecrawl/SportsDataHQ)
+    """
+    safe = [ep for ep in endpoints if not _is_mutating(ep)]
+    if not safe:
+        return None, None
+
+    def _with_example(ep: Endpoint) -> tuple[Endpoint, dict]:
+        # Render {{today}} so a probe asks for a window the provider still serves.
+        # Sportsbet 400s on a racing date five weeks old, which is how a healthy
+        # provider spent a night reported as drift.
+        return ep, dates.render_params({**_default_args(ep), **ep.examples[0].params})
+
+    cacheable_gets = [ep for ep in safe if ep.method == "GET" and not ep.never_cache]
+    for ep in cacheable_gets:
         if ep.examples:
-            # Render {{today}} so a probe asks for a window the provider still serves.
-            # Sportsbet 400s on a racing date five weeks old, which is how a healthy
-            # provider spent a night reported as drift.
-            return ep, dates.render_params({**_default_args(ep), **ep.examples[0].params})
-    for ep in in_group:
+            return _with_example(ep)
+    for ep in cacheable_gets:
         if not any(p.required for p in ep.params):
             return ep, _default_args(ep)
+
+    live_gets = [ep for ep in safe if ep.method == "GET" and ep.never_cache]
+    for ep in live_gets:
+        if ep.examples:
+            return _with_example(ep)
+    for ep in live_gets:
+        if not any(p.required for p in ep.params):
+            return ep, _default_args(ep)
+
+    for ep in safe:
+        if ep.method != "GET" and ep.examples:
+            return _with_example(ep)
+
     # All remaining endpoints need params we can't synthesise safely.
-    return (in_group[0], None) if in_group else (None, None)
+    return safe[0], None
 
 
 def _zero_variable_op(spec: Spec):
@@ -146,11 +178,23 @@ async def _probe_endpoint(http: HTTPClient, provider, ep: Endpoint, args: dict, 
         echo(f"  {_RED}→ FAIL: HTTP {r.status_code} ({size} bytes){_RESET}")
         return "fail"
 
-    # CSV is a first-class response format (football-data.co.uk publishes only CSV), so
-    # text/csv here is success, not the bot challenge it looks like to a JSON-only probe.
+    # CSV is a first-class response format (football-data.co.uk, nflverse, MoneyPuck,
+    # Baseball Savant). GitHub Releases / S3 often serve .csv files as
+    # application/octet-stream, so allow that too as long as the body is non-binary
+    # comma-delimited text and not an HTML challenge page.
     if ep.response_format == "csv":
         ctype = r.headers.get("content-type", "")
-        if "csv" not in ctype and "text" not in ctype:
+        ctype_lower = ctype.lower()
+        sample = r.text.lstrip("\ufeff").lstrip()
+        is_html = "html" in ctype_lower or sample.lower().startswith(("<!doctype", "<html"))
+        is_binary = b"\x00" in r.content[:1024]
+        allowed_ctype = (
+            "csv" in ctype_lower
+            or "text" in ctype_lower
+            or "octet-stream" in ctype_lower
+        )
+        first_line = sample.splitlines()[0] if sample else ""
+        if is_html or is_binary or not allowed_ctype or "," not in first_line:
             echo(f"  {_RED}→ FAIL: expected CSV, got {ctype or 'unknown'}{_RESET}")
             return "fail"
         rows = r.text.count("\n")
@@ -158,6 +202,14 @@ async def _probe_endpoint(http: HTTPClient, provider, ep: Endpoint, args: dict, 
             echo(f"  {_RED}→ FAIL: CSV had {rows} line(s) — expected a dataset{_RESET}")
             return "fail"
         echo(f"  {_GREEN}→ {r.status_code} OK (csv, ~{rows} rows, {size // 1024 or 1} KB){_RESET}")
+        return "ok"
+
+    if ep.response_format == "xml":
+        ctype = r.headers.get("content-type", "")
+        if "xml" not in ctype and not r.text.lstrip().startswith("<"):
+            echo(f"  {_RED}→ FAIL: expected XML, got {ctype or 'unknown'}{_RESET}")
+            return "fail"
+        echo(f"  {_GREEN}→ {r.status_code} OK (xml, {size // 1024 or 1} KB){_RESET}")
         return "ok"
 
     # Parse regardless of content-type (some APIs serve JSON as text/plain); a parse
@@ -212,6 +264,42 @@ async def _probe_graphql(http: HTTPClient, spec: Spec, disp: Dispatcher, echo: E
     return "ok"
 
 
+def _zero_path_rest_op(disp: Dispatcher):
+    """A GET templated_rest op with no required path params — prefer one with no query params."""
+    if disp.method != "GET":
+        return None
+    for op in disp.operations:
+        if not op.path_params and not op.query_params:
+            return op
+    for op in disp.operations:
+        if not op.path_params:
+            return op
+    return None
+
+
+async def _probe_templated_rest(http: HTTPClient, spec: Spec, disp: Dispatcher, echo: Echo) -> str:
+    op = _zero_path_rest_op(disp)
+    if op is None:
+        n = len(disp.operations)
+        echo(f"[{spec.provider.id}/{disp.group}] dispatcher registered ({n} ops via {disp.catalog_resource})")
+        echo(f"  {_DIM}→ SKIP: templated ops need resource ids; not probed{_RESET}")
+        return "skip"
+    echo(f"[{spec.provider.id}/{disp.group}] {disp.method} {_full_url(spec.provider, disp.base or 'default', op.path)} ({op.name})")
+    from .registry import make_dispatcher_handler
+
+    handler = make_dispatcher_handler(disp, spec, http)
+    try:
+        body = await handler(operation=op.name)
+    except (ToolError, httpx.HTTPError) as e:
+        if _key_is_missing(http, spec.provider, disp.auth):
+            echo(f"  {_DIM}→ SKIP: no key configured for this provider{_RESET}")
+            return "skip"
+        echo(f"  {_RED}→ FAIL: {e}{_RESET}")
+        return "fail"
+    echo(f"  {_GREEN}→ 200 OK ({_payload_shape(body)}){_RESET}")
+    return "ok"
+
+
 async def _run_provider(spec: Spec, enabled: set[str], cfg: Config, echo: Echo, res: _Result) -> None:
     provider = spec.provider
     prov_groups = {t.group for t in spec.all_tools()} & enabled
@@ -258,10 +346,36 @@ async def _run_provider(spec: Spec, enabled: set[str], cfg: Config, echo: Echo, 
 
         # 2. One representative probe per enabled group.
         for group in sorted(prov_groups):
+            if group.endswith(".write"):
+                echo(f"[{provider.id}/{group}] write group")
+                echo(f"  {_DIM}→ SKIP: write group — not probed{_RESET}")
+                res.skipped += 1
+                continue
             eps = [e for e in spec.endpoints if e.group == group]
             disps = [d for d in spec.dispatchers if d.group == group]
+            ep, args = _pick_endpoint_probe(eps) if eps else (None, None)
+            # If the group only has a POST/non-GET probe (e.g. an SGP pricer with expired IDs)
+            # or unprobeable ID endpoints, prefer a zero-param dispatcher op when one exists.
+            if (ep is None or args is None or ep.method != "GET") and disps:
+                probed_disp = False
+                for disp in disps:
+                    if disp.kind in ("graphql_persisted", "graphql_query") and _zero_variable_op(spec) is not None:
+                        outcome = await _probe_graphql(http, spec, disp, echo)
+                        res.ok += outcome == "ok"
+                        res.failed += outcome == "fail"
+                        res.skipped += outcome == "skip"
+                        probed_disp = True
+                        break
+                    if disp.kind == "templated_rest" and _zero_path_rest_op(disp) is not None:
+                        outcome = await _probe_templated_rest(http, spec, disp, echo)
+                        res.ok += outcome == "ok"
+                        res.failed += outcome == "fail"
+                        res.skipped += outcome == "skip"
+                        probed_disp = True
+                        break
+                if probed_disp:
+                    continue
             if eps:
-                ep, args = _pick_endpoint_probe(eps)
                 if ep is None or args is None:
                     name = ep.name if ep else group
                     echo(f"[{provider.id}/{group}] {name}")
@@ -269,19 +383,18 @@ async def _run_provider(spec: Spec, enabled: set[str], cfg: Config, echo: Echo, 
                     res.skipped += 1
                     continue
                 outcome = await _probe_endpoint(http, provider, ep, args, echo)
+                res.ok += outcome == "ok"
+                res.failed += outcome == "fail"
+                res.skipped += outcome == "skip"
             else:
-                outcome = "skip"
                 for disp in disps:
                     if disp.kind in ("graphql_persisted", "graphql_query"):
                         outcome = await _probe_graphql(http, spec, disp, echo)
                     else:
-                        n = len(disp.operations)
-                        echo(f"[{provider.id}/{group}] dispatcher registered ({n} ops via {disp.catalog_resource})")
-                        echo(f"  {_DIM}→ SKIP: templated ops need resource ids; not probed{_RESET}")
-                        outcome = "skip"
-            res.ok += outcome == "ok"
-            res.failed += outcome == "fail"
-            res.skipped += outcome == "skip"
+                        outcome = await _probe_templated_rest(http, spec, disp, echo)
+                    res.ok += outcome == "ok"
+                    res.failed += outcome == "fail"
+                    res.skipped += outcome == "skip"
     finally:
         await http.aclose()
 

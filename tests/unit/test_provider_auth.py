@@ -13,14 +13,19 @@ def test_required_optional_and_open_providers() -> None:
     assert pa["datagolf"]["auth_optional"] is False
     assert "DATAGOLF_KEY" in pa["datagolf"]["auth_env"]
 
-    # optional: Kalshi works anonymously, a key only raises limits
+    # optional: Kalshi & TAB work anonymously, credentials unlock higher limits / account writes
     assert pa["kalshi"]["auth_required"] is False
     assert pa["kalshi"]["auth_optional"] is True
     assert any(e.startswith("KALSHI_") for e in pa["kalshi"]["auth_env"])
 
-    # OAuth provider: client id + secret required
-    assert pa["tab"]["auth_required"] is True
+    assert pa["tab"]["auth_required"] is False
+    assert pa["tab"]["auth_optional"] is True
     assert {"TAB_CLIENT_ID", "TAB_CLIENT_SECRET"} <= set(pa["tab"]["auth_env"])
+
+    # required OAuth provider (Yahoo Fantasy)
+    assert pa["yahoo"]["auth_required"] is True
+    assert pa["yahoo"]["auth_optional"] is False
+    assert {"YAHOO_CLIENT_ID", "YAHOO_CLIENT_SECRET", "YAHOO_REFRESH_TOKEN"} <= set(pa["yahoo"]["auth_env"])
 
     # an open, scraped provider needs nothing
     assert pa["espn"]["auth_required"] is False

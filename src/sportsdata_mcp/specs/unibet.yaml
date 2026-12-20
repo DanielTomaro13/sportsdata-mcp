@@ -72,6 +72,7 @@ provider:
       value_prefix: "Bearer "
       env: UNIBET_ACCESS_TOKEN
       optional: true
+      required_for_access: true
   defaults:
     rate_limit_rps: 5
     request_timeout_seconds: 30

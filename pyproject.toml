@@ -93,7 +93,10 @@ check_untyped_defs = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "module"
+asyncio_default_test_loop_scope = "module"
 markers = [
+  "unit: fast offline unit tests",
   "live: integration tests that hit real third-party endpoints",
   "contract: live response-contract tests (structure matches the docs); resilient to transient/blocked endpoints",
 ]

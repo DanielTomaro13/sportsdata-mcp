@@ -180,6 +180,26 @@ async def _probe(spec: Spec, cfg: Config, sem: asyncio.Semaphore) -> ProviderSta
     elif r.status_code >= 400:
         result.detail = f"HTTP {r.status_code}"
     else:
+        # Guard against 200 HTML bot challenges and error-in-200 JSON bodies (real httpx responses).
+        if hasattr(r, "headers") and hasattr(r, "text"):
+            ctype = (r.headers.get("content-type") or "").lower()
+            if ep.response_format == "json":
+                try:
+                    body = r.json()
+                except ValueError:
+                    result.status = "blocked" if provider.region else "down"
+                    result.detail = f"non-JSON ({ctype or 'unknown'})"
+                    return result
+                if hasattr(http, "_raise_on_error_signal"):
+                    try:
+                        http._raise_on_error_signal(body)
+                    except Exception as e:  # noqa: BLE001
+                        result.detail = str(e)[:120]
+                        return result
+            elif ep.response_format == "csv" and "html" in ctype:
+                result.status = "blocked" if provider.region else "down"
+                result.detail = f"non-CSV ({ctype})"
+                return result
         result.status = "ok"
     return result
 
@@ -237,7 +257,7 @@ def render(report: CoverageReport, echo: Echo) -> None:
     if needs_key:
         n = sum(r.tools for r in needs_key)
         echo(f"{_CYAN}🔑 {len(needs_key)} need your own key{_RESET} {_DIM}— {n} further tools{_RESET}")
-        echo(f"    {_DIM}`sportsdata-mcp connect` walks you through adding one.{_RESET}")
+        echo(f"    {_DIM}Set the provider's env var (see `list_available_groups` or README) to unlock them.{_RESET}")
         echo("")
 
     unprobed = report.by_status("unprobed")
@@ -265,8 +285,14 @@ def render(report: CoverageReport, echo: Echo) -> None:
     # The bottom line, and the whole reason this command exists: nobody should be left
     # guessing whether an empty answer meant "no data" or "wrong country".
     if blocked:
-        echo("")
-        echo(f"{_DIM}The out-of-region providers are Australian wagering operators. If you are not "
-             f"betting into{_RESET}")
-        echo(f"{_DIM}Australian markets, the stats, results and prediction-market tools are the part "
-             f"built for you.{_RESET}")
+        markets = sorted({m for r in blocked for m in (r.region or [])})
+        if markets == ["AU"]:
+            echo("")
+            echo(f"{_DIM}The out-of-region providers are Australian wagering operators. If you are not "
+                 f"betting into{_RESET}")
+            echo(f"{_DIM}Australian markets, the stats, results and prediction-market tools are the part "
+                 f"built for you.{_RESET}")
+        elif markets:
+            echo("")
+            echo(f"{_DIM}Blocked providers are region-locked to {', '.join(markets)}; global stats, "
+                 f"analytics, exchanges and prediction markets remain available.{_RESET}")

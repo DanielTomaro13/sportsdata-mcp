@@ -141,6 +141,9 @@ AUTH_ENV_ATTRS = (
     "client_id_env",
     "client_secret_env",
     "refresh_token_env",
+    "key_id_env",
+    "private_key_env",
+    "private_key_path_env",
 )
 
 
@@ -160,13 +163,23 @@ def key_required(provider, auth_key: str = "default") -> bool:
     return bool(getattr(provider.auth.get(auth_key), "required_for_access", False))
 
 
+def auth_block_env_names(auth_spec) -> set[str]:
+    """Every env var one auth block reads, whatever its auth type."""
+    if auth_spec is None:
+        return set()
+    return {
+        name
+        for attr in AUTH_ENV_ATTRS
+        if (name := getattr(auth_spec, attr, None))
+    }
+
+
 def auth_env_names(provider) -> set[str]:
     """Every env var this provider's auth reads, whatever the auth type."""
     return {
         name
         for auth in provider.auth.values()
-        for attr in AUTH_ENV_ATTRS
-        if (name := getattr(auth, attr, None))
+        for name in auth_block_env_names(auth)
     }
 
 

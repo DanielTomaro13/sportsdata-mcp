@@ -1,9 +1,17 @@
-# UFC (`ufc`) — official ufc.com JSON:API
+# UFC (`ufc`) — official ufc.com CloudFront live API & JSON:API
 
-**9 tools · no key · shapes verified live**
+**11 tools · no key · shapes verified live**
 
-Events, fight cards, fighters, rankings and the **full FightMetric statistics table** —
-the same dataset ufcstats.com publishes, from the official source.
+Events, fight cards, round-by-round bout statistics, fighters, rankings and the
+**full FightMetric statistics table** from UFC's official backends.
+
+> **Upstream notice (Dec 2026):** `ufc.com` began 302-redirecting anonymous Drupal
+> `/jsonapi/*` requests to `/search?query=...`. The CloudFront v3 live/completed event
+> and fight endpoints (`ufc_live_event` and `ufc_live_fight`, hosted on
+> `d29dxerjsp82wz.cloudfront.net/api/v3`) remain live and return full official cards and
+> round-by-round FightMetric stats. For upcoming UFC schedules and fighter lookups while
+> `/jsonapi/*` is redirected, pair `ufc_live_event` with `espn` (`sport=mma, league=ufc`)
+> or `sportsdatahq` (`sportsdatahq.mma`).
 
 ## Why not ufcstats.com
 
@@ -68,6 +76,8 @@ parameters aren't exposed on the tools at all.
 
 | Tool | What it gives you |
 |---|---|
+| `ufc_live_event` | Official CloudFront v3 event detail: full fight card, results, methods and venue |
+| `ufc_live_fight` | Official CloudFront v3 round-by-round bout stats (strikes, takedowns, control time) |
 | `ufc_events` | Events past and upcoming: card times per segment, venue, location |
 | `ufc_event_card` | One event **with its full fight card** attached |
 | `ufc_fights` | Individual bouts — both corners and the winner — back to UFC 1 |

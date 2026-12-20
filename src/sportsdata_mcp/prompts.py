@@ -20,9 +20,13 @@ from __future__ import annotations
 from collections.abc import Callable
 
 # group prefix → what it unlocks. A prompt declares which of these it needs.
-_BOOKS = ("sportsbet", "tab", "betr", "pointsbet", "unibet", "entain", "dabble", "fanduel", "pinnacle")
-_EXCHANGE = ("betfair",)
-_PREDICTION = ("kalshi", "polymarket")
+_BOOKS = (
+    "sportsbet", "tab", "betr", "pointsbet", "unibet", "entain", "dabble",
+    "fanduel", "pinnacle", "puntersedge", "theoddsapi", "oddsapiio",
+    "sportsgameodds", "parlayapi", "sportsdatahq", "actionnetwork",
+)
+_EXCHANGE = ("betfair", "matchbook", "smarkets", "sxbet")
+_PREDICTION = ("kalshi", "polymarket", "manifold")
 
 
 def _providers(enabled: set[str]) -> set[str]:
@@ -39,14 +43,22 @@ def _has(enabled: set[str], *providers: str) -> bool:
 # and `nascar.racing` all end in ".racing" but have no tote pools, no scratchings and
 # no next-to-go — offering the horse-racing workflow for a MotoGP install is nonsense.
 _HORSE_RACING = ("sportsbet", "tab", "betr", "pointsbet", "unibet", "fanduel", "entain",
-                 "racingandsports", "betfair")
+                 "racingandsports", "betfair", "puntersedge")
 
 
 def _racing_groups(enabled: set[str]) -> bool:
-    return any(
-        g.split(".", 1)[0] in _HORSE_RACING and (g.endswith(".racing") or g.startswith("racingandsports"))
-        for g in enabled
-    )
+    for g in enabled:
+        prov = g.split(".", 1)[0]
+        if prov not in _HORSE_RACING:
+            continue
+        if (
+            g.endswith(".racing")
+            or g.startswith("racingandsports")
+            or g == "puntersedge.demo"
+            or prov in ("entain", "betfair")
+        ):
+            return True
+    return False
 
 
 # ─── the prompts ────────────────────────────────────────────────────────
@@ -54,9 +66,9 @@ def _racing_groups(enabled: set[str]) -> bool:
 # prompt is registered for the current group selection.
 
 
-def _register_compare_odds(mcp, enabled: set[str]) -> bool:
+def _register_compare_odds(mcp, enabled: set[str]) -> str | None:
     if not _has(enabled, *_BOOKS):
-        return False
+        return None
 
     @mcp.prompt(
         name="compare-odds",
@@ -76,13 +88,13 @@ def _register_compare_odds(mcp, enabled: set[str]) -> bool:
             "because they move."
         )
 
-    return True
+    return "compare-odds"
 
 
-def _register_arb_scan(mcp, enabled: set[str]) -> bool:
+def _register_arb_scan(mcp, enabled: set[str]) -> str | None:
     # Needs at least one book AND a sharp reference to measure against.
     if not (_has(enabled, *_BOOKS) and _has(enabled, *_EXCHANGE, *_PREDICTION)):
-        return False
+        return None
 
     @mcp.prompt(
         name="arb-scan",
@@ -107,12 +119,12 @@ def _register_arb_scan(mcp, enabled: set[str]) -> bool:
             "line with no money behind it is not an edge. Do not present this as betting advice."
         )
 
-    return True
+    return "arb-scan"
 
 
-def _register_racing_next(mcp, enabled: set[str]) -> bool:
+def _register_racing_next(mcp, enabled: set[str]) -> str | None:
     if not _racing_groups(enabled):
-        return False
+        return None
 
     @mcp.prompt(
         name="racing-next-to-go",
@@ -130,10 +142,10 @@ def _register_racing_next(mcp, enabled: set[str]) -> bool:
             "produces a spread that isn't real."
         )
 
-    return True
+    return "racing-next-to-go"
 
 
-def _register_whats_on(mcp, enabled: set[str]) -> bool:
+def _register_whats_on(mcp, enabled: set[str]) -> str | None:
     @mcp.prompt(
         name="whats-on-today",
         description="What's on today across the enabled sports feeds.",
@@ -148,10 +160,10 @@ def _register_whats_on(mcp, enabled: set[str]) -> bool:
             "fixtures today, say so briefly rather than omitting it — 'nothing on' is an answer."
         )
 
-    return True
+    return "whats-on-today"
 
 
-def _register_team_deep_dive(mcp, enabled: set[str]) -> bool:
+def _register_team_deep_dive(mcp, enabled: set[str]) -> str | None:
     @mcp.prompt(
         name="team-deep-dive",
         description="Form, ladder position and recent results for one team, from official feeds.",
@@ -167,12 +179,12 @@ def _register_team_deep_dive(mcp, enabled: set[str]) -> bool:
             "say that instead of reporting a stale ladder as current."
         )
 
-    return True
+    return "team-deep-dive"
 
 
-def _register_fantasy(mcp, enabled: set[str]) -> bool:
-    if not _has(enabled, "espnfantasy", "supercoach"):
-        return False
+def _register_fantasy(mcp, enabled: set[str]) -> str | None:
+    if not _has(enabled, "espnfantasy", "supercoach", "sleeper", "fpl", "myfantasyleague", "yahoo", "fantasycalc"):
+        return None
 
     @mcp.prompt(
         name="fantasy-waiver-wire",
@@ -192,10 +204,10 @@ def _register_fantasy(mcp, enabled: set[str]) -> bool:
             "cookie rather than guessing at the roster."
         )
 
-    return True
+    return "fantasy-waiver-wire"
 
 
-_REGISTRARS: tuple[Callable[..., bool], ...] = (
+_REGISTRARS: tuple[Callable[..., str | None], ...] = (
     _register_compare_odds,
     _register_arb_scan,
     _register_racing_next,
@@ -209,7 +221,7 @@ def register_prompts(mcp, enabled: set[str]) -> list[str]:
     """Register the prompts whose tools are enabled. Returns the names registered."""
     registered: list[str] = []
     for fn in _REGISTRARS:
-        name = fn.__name__.removeprefix("_register_").replace("_", "-")
-        if fn(mcp, enabled):
+        name = fn(mcp, enabled)
+        if name:
             registered.append(name)
     return registered

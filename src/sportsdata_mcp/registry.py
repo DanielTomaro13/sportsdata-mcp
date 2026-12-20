@@ -211,7 +211,8 @@ def _build_body(ep: Endpoint, kwargs: dict) -> dict | list | None:
         return None
     # A single `object` body param is sent as the whole body; otherwise merge by name.
     if len(body_params) == 1 and body_params[0].type == "object":
-        return kwargs.get(body_params[0].name)
+        val = _value_for(body_params[0], kwargs)
+        return val if isinstance(val, (dict, list)) else None
     out: dict[str, object] = {}
     for p in body_params:
         value = _value_for(p, kwargs)
@@ -248,6 +249,16 @@ def _build_body(ep: Endpoint, kwargs: dict) -> dict | list | None:
 # ─── Descriptions ──────────────────────────────────────────────────────
 
 
+def _format_auth_envs(auth_spec, envs: list[str]) -> str:
+    """Format env var names cleanly: OAuth/Kalshi need ALL of their vars (' + '),
+    whereas separate per-sport keys are alternatives (' or ')."""
+    if len(envs) <= 1:
+        return envs[0] if envs else ""
+    kind = getattr(auth_spec, "type", None)
+    sep = " + " if kind in ("oauth_refresh", "kalshi_rsa", "static_basic") else " or "
+    return sep.join(envs)
+
+
 def _auth_line(provider, auth_key: str = "default") -> str:
     """One line telling the model what this tool needs before it will work.
 
@@ -257,20 +268,17 @@ def _auth_line(provider, auth_key: str = "default") -> str:
     """
     if provider is None:
         return ""
-    from .spec import auth_env_names
+    from .spec import auth_block_env_names, auth_env_names, key_required
 
-    envs = sorted(auth_env_names(provider))
-    from .spec import key_required
+    auth_spec = provider.auth.get(auth_key)
+    block_envs = sorted(auth_block_env_names(auth_spec))
+    all_envs = sorted(auth_env_names(provider))
+    target_envs = block_envs or all_envs
 
-    if provider.requires_user_key and envs:
-        return f"\nAuth: needs your own key in {' or '.join(envs)}."
-    if key_required(provider, auth_key) and envs:
-        # A hybrid provider's keyed block (`required_for_access`). Name that block's own
-        # variable: its tools need exactly that key, not any env var the provider reads.
-        block_env = getattr(provider.auth.get(auth_key), "env", None)
-        return f"\nAuth: needs your own key in {block_env or ' or '.join(envs)}."
-    if envs:
-        return f"\nAuth: works without a key; {' or '.join(envs)} unlocks more if set."
+    if key_required(provider, auth_key) and target_envs:
+        return f"\nAuth: needs your own key in {_format_auth_envs(auth_spec, target_envs)}."
+    if all_envs:
+        return f"\nAuth: works without a key; {_format_auth_envs(auth_spec, block_envs or all_envs)} unlocks more if set."
     return "\nAuth: none needed."
 
 
@@ -386,8 +394,7 @@ def make_endpoint_handler(ep: Endpoint, http: HTTPClient) -> Callable:
         if ep.request_body_format == "raw":
             # The single body param carries the document verbatim (Yahoo's XML writes).
             raw = next(
-                (str(v) for p_, v in ((p_, kwargs.get(p_.name)) for p_ in ep.params)
-                 if p_.in_ == "body" and v is not None),
+                (str(v) for p_ in ep.params if p_.in_ == "body" and (v := _value_for(p_, kwargs)) is not None),
                 None,
             )
             body = None

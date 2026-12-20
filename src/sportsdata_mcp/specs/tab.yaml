@@ -73,6 +73,7 @@ provider:
       grant: refresh_token
       refresh_token_env: TAB_REFRESH_TOKEN
       optional: true
+      required_for_access: true
   # Akamai throttles bursts (RST-drops) and the engine can't retry a transport
   # reset — so keep the sustained rate low and retry the HTTP-status transients.
   defaults:

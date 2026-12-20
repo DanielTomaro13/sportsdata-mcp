@@ -68,6 +68,7 @@ provider:
       header: accesstoken
       value_prefix: ""
       optional: true
+      required_for_access: true
 
 endpoints:
   # ─── sportsbet.account — YOUR REAL ACCOUNT (auth: account) ─────────────
