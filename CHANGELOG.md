@@ -9,12 +9,107 @@ Full history is in `git log`; this file covers what a user would notice.
 ## Unreleased
 
 ### Added
+- **20 new keyless sports data providers (106 tools)** — expanding the catalogue from
+  67 to **88 providers (996 tools; 66 keyless in `free`)**:
+  - **Exchanges, prediction markets & multi-book odds**:
+    - **Matchbook** (`matchbook`, 6 tools) — live back/lay betting exchange sports, navigation,
+      events, markets, and runner order books.
+    - **Smarkets** (`smarkets`, 6 tools) — betting & prediction exchange events, popular markets,
+      contracts, and live basis-point quotes.
+    - **Action Network** (`actionnetwork`, 3 tools) — US multi-book odds (DraftKings, FanDuel,
+      BetMGM, Caesars, bet365, and more) plus public ticket% and money% betting splits.
+    - **SX Bet** (`sxbet`, 6 tools) — on-chain peer-to-peer sports exchange sports, leagues,
+      active/popular markets, fixtures, and best odds.
+    - **Manifold Markets** (`manifold`, 7 tools) — prediction market discovery, search,
+      details, bets, probability history, positions, and topic groups.
+  - **Official leagues & federations**:
+    - **Official World Golf Ranking** (`owgr`, 1 tool) — first keyless golf provider, live
+      world rankings with points and event breakdowns.
+    - **World Rugby** (`worldrugby`, 5 tools) — first keyless rugby union provider via
+      Pulselive v3 (men's/women's/sevens rankings, events, fixtures, match detail, teams).
+    - **UEFA** (`uefa`, 5 tools) — Champions League, Europa League, Conference League, Euro,
+      Nations League, and UWCL matches, standings, player/team rankings, and competition info.
+    - **PWHL** (`pwhl`, 7 tools) — official Professional Women's Hockey League scores,
+      standings, schedules, teams, skaters, goalies, and game summaries.
+    - **UFC CloudFront v3 live endpoints** (`ufc_live_event`, `ufc_live_fight`) — added to
+      `ufc.events` after `www.ufc.com/jsonapi/*` began redirecting to `/search` in Dec 2026.
+  - **Open analytics, expected goals, Statcast, models & fantasy**:
+    - **American Soccer Analysis** (`americansocceranalysis`, 12 tools) — MLS, NWSL, and USL
+      expected goals (xG), Goals Added (g+), expected passing (xPass), and match/player tables.
+    - **StatsBomb Open Data** (`statsbomb`, 5 tools) — Hudl/StatsBomb competitions, matches,
+      lineups, event streams with shot xG, and 360 freeze-frames.
+    - **Baseball Savant** (`baseballsavant`, 6 tools) — official MLB Statcast expected stats
+      (xBA/xSLG/xwOBA), exit velocity/barrels, sprint speed, pitch movement, arm strength,
+      and Outs Above Average.
+    - **MoneyPuck** (`moneypuck`, 4 tools) — NHL expected goals, Corsi, skaters, goalies,
+      lines, and teams by game state.
+    - **NFLverse** (`nflverse`, 8 tools) — NFL schedules & Vegas closing lines (1999+),
+      rosters, depth charts, injuries, combine measurables, draft picks, trades, and teams.
+    - **nfelo** (`nfelo`, 3 tools) — QB-adjusted NFL Elo snapshots, historical Elo/win-prob
+      games, and weekly spread/cover projections.
+    - **Bart Torvik T-Rank** (`barttorvik`, 3 tools) — NCAA D-I basketball tempo-free ratings,
+      Four Factors, and tournament projections.
+    - **FantasyCalc** (`fantasycalc`, 1 tool) — crowdsourced NFL dynasty and redraft trade
+      values with cross-platform Sleeper/MFL/ESPN player IDs.
+    - **TennisMyLife** (`tennismylife`, 3 tools) — first keyless ATP match-by-match stats
+      archive (1968–present), ongoing tournaments, and player directory.
+  - **Esports & endurance motorsport**:
+    - **LoL Esports** (`lolesports`, 6 tools) — official Riot Games League of Legends
+      esports leagues, tournaments, schedules, standings, live games, and event details.
+    - **OpenWEC** (`openwec`, 9 tools) — WEC, IMSA, ELMS, ALMS, and Le Mans Cup seasons,
+      events, sessions, results, lap times, pit stints, standings, and driver search.
+- **SportsDataHQ** (`sportsdatahq`, 24 tools, `SPORTSDATAHQ_API_KEY`) — NBA, NFL, MLB,
+  NHL, and Tennis schedules, scores, odds, player stats, standings, and rankings via
+  `api.sportsdatahq.com`. Contributed by @noahowsh (#31, #32).
+- **`search_tools` meta-tool** — read-only keyword search across all registered tools by
+  name, summary, description, provider, and capability, returning matching tool names,
+  groups, auth status, and capability tags.
+- **7 new thematic group presets** — `soccer`, `us-sports`, `rugby`, `tennis`, `cricket`,
+  `golf`, and `analytics` (alongside expanded `free`, `all`, `odds`, `racing`, `arb`,
+  `fantasy`, `esports`, `backtest`, `official-stats`, and `motorsport`). `list_available_groups`
+  now also lists every preset and its description.
+- **`--groups` CLI flag on `serve` and `doctor`** — aligns the CLI with `manifest.json`
+  and `smithery.yaml`, which pass `--groups` at startup.
 - **`nbl_match_boxscore` and `nbl_match_playbyplay`** — one NBL game's box score and full
   play-by-play, from the feed NBL.com's own game centre reads. Both take the match `id`
   from `nbl_schedule`. The feed sends the whole game in ~1.3 MB, so each tool keeps only
   its own part: the box score is ~22 KB, the play-by-play ~300 KB.
 
+### Changed
+- **`list_tools_by_capability`** now accepts an optional `provider` filter and returns
+  fuzzy `closest_capabilities` suggestions when an unknown capability name is queried.
+- **MCP prompts** now cover all racing providers (`entain`, `betfair`, `puntersedge` in
+  addition to `tab`, `sportsbet`, `pointsbet`), all fantasy providers (`sleeper`, `fpl`,
+  `myfantasyleague`, `yahoo`, `fantasycalc`), and the new betting exchanges and prediction
+  markets (`matchbook`, `smarkets`, `sxbet`, `actionnetwork`, `manifold`).
+- **Server `instructions`** updated to accurately reflect read-only vs opt-in `.write`
+  tools and mention `search_tools`.
+
 ### Fixed
+- **Account/session groups leaking into `free` and misreporting auth status.** Added
+  `required_for_access: true` to account/session auth blocks on `sportsbet`, `tab`,
+  `entain`, `unibet`, and `fpl`, and fixed `_provider_auth()` so anonymous/hybrid
+  providers are no longer reported as `auth_required: True` in `list_available_groups`.
+  `_auth_line` now scopes to each tool's own auth block (including Kalshi RSA keys) and
+  joins multi-variable auth requirements with ` + `.
+- **`doctor` probe reliability and safety.** Hard-excluded `.write` groups and mutating
+  non-GET endpoints, prioritised cacheable GETs over live `never_cache` or `POST` SGM
+  pricers (fixing false failures on `sportsbet.cross`, `unibet.sport`, and
+  `fanduel.sportsbook`), added zero-param `templated_rest` dispatcher probing, added XML
+  support, and allowed `application/octet-stream` CSV downloads from GitHub Releases/S3.
+- **Unified HTTP error handling for CSV and XML.** `_decode_csv` and `_decode_xml` now
+  share `_guard_status` with JSON decoding so 429/401/403 responses consistently raise
+  `RATE_LIMITED`, `AUTH_REQUIRED`, and `BLOCKED`.
+- **`coverage` false positives.** `coverage` now validates 2xx JSON/CSV bodies against
+  HTML bot-challenge pages and `error_signals` inside HTTP 200 responses, fixes the BYO
+  key setup hint, and only prints the AU geo-block footer when relevant.
+- **Single-object body parameter defaults.** `_build_body` and `raw_body` now apply
+  declared `default:` values via `_value_for`.
+- **CLI polish.** `sportsdata-mcp lint` now forwards a single directory path correctly,
+  `list-groups` aligns 3-digit tool counts, and `connect` accepts both connector aliases
+  (`mfl`) and provider IDs (`myfantasyleague`).
+- **Added `dabble` to `.github/drift-known-blocked.txt`** (Cloudflare 403 from non-AU
+  runners).
 - **`nbl_schedule` returned only 100 matches, and they were the wrong 100.** The feed
   pages at 100 rows and a season is ~200, not in date order. With no limit sent, the
   tool returned the back half of the season, so every game played so far was missing

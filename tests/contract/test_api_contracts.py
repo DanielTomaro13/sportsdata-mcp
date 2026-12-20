@@ -283,6 +283,113 @@ CONTRACTS: list[Contract] = [
     Contract("wta_tournaments", {"pageSize": 5}, ("pageInfo", "content"), "content", ("tournamentGroup", "year", "title")),
     Contract("wta_tournament_matches", {"groupId": 901, "year": 2025}, ("tournament", "matches")),
     Contract("wta_tournament_players", {"groupId": 901, "year": 2025}, ("events",), "events", ("eventTypeCode", "eventPlayers")),
+    # ── UFC CloudFront Live v3 (d29dxerjsp82wz.cloudfront.net — public, no auth) ──
+    Contract("ufc_live_event", {"eventId": 1256}, ("LiveEventDetail",)),
+    Contract("ufc_live_fight", {"fightId": 9371}, ("LiveFightDetail",)),
+    # ── Matchbook Betting Exchange (api.matchbook.com — public, no auth) ──
+    Contract("matchbook_sports", {"offset": 0, "per_page": 20, "order": "name asc", "status": "active"},
+             ("total", "per-page", "offset", "sports"), "sports", ("id", "name", "type")),
+    Contract("matchbook_navigation", {"offset": 0, "per_page": 20},
+             list_at="", item_keys=("tree-id", "id", "url-name", "meta-tags", "name")),
+    Contract("matchbook_events", {"offset": 0, "per_page": 3, "states": "open", "exchange_type": "back-lay",
+                                  "odds_type": "DECIMAL", "include_prices": True, "price_depth": 3},
+             ("offset", "per-page", "total", "events"), "events", ("id", "name", "sport-id", "start", "status")),
+    # ── Smarkets Betting Exchange (api.smarkets.com — public, no auth) ──
+    Contract("smarkets_events", {"state": "upcoming", "limit": 5},
+             ("events", "pagination"), "events", ("id", "name", "slug", "full_slug", "bettable")),
+    Contract("smarkets_popular_events", {"sport": "football"}, ("popular_event_ids",)),
+    # ── Action Network (api.actionnetwork.com — public multi-book US odds & splits) ──
+    Contract("actionnetwork_books", {}, ("books",), "books", ("id", "display_name", "source_name")),
+    Contract("actionnetwork_scoreboard", {"league": "nba", "bookIds": "15,30,68,69,75,123,79", "periods": "event"},
+             ("league", "games", "market_rules", "content_live_count")),
+    Contract("actionnetwork_public_betting", {"league": "nba", "bookIds": "15", "periods": "event"},
+             ("league", "games", "market_rules", "content_live_count")),
+    # ── SX Bet Exchange (api.sx.bet — public, no auth) ──
+    Contract("sxbet_sports", {}, ("status", "data"), "data", ("sportId", "label")),
+    Contract("sxbet_leagues", {"sportId": 1}, ("status", "data"), "data", ("leagueId", "label", "sportId", "active")),
+    Contract("sxbet_markets_active", {"sportIds": "1", "pageSize": 5}, ("status", "data")),
+    # ── Manifold Markets (api.manifold.markets — public prediction markets) ──
+    Contract("manifold_markets", {"limit": 5}, list_at="", item_keys=("id", "question", "slug", "outcomeType", "volume")),
+    Contract("manifold_bets", {"limit": 5}, list_at="", item_keys=("id", "contractId", "amount", "outcome", "probBefore", "probAfter")),
+    Contract("manifold_groups", {}, list_at="", item_keys=("id", "slug", "name", "totalMembers")),
+    # ── Official World Golf Ranking (apiweb.owgr.com — public, no auth) ──
+    Contract("owgr_rankings", {"pageSize": 25, "pageNumber": 1, "regionId": 0, "countryId": 0},
+             ("rankingsList", "totalNumberOfPages", "totalNumberOfRankings"),
+             "rankingsList", ("id", "rank", "player", "pointsAverage", "pointsTotal")),
+    # ── World Rugby (api.wr-rims-prod.pulselive.com — official, public, no auth) ──
+    Contract("worldrugby_rankings", {"type": "mru"}, ("label", "entries", "effective"),
+             "entries", ("team", "pts", "pos", "previousPts", "previousPos")),
+    Contract("worldrugby_events", {"pageSize": 5, "page": 0}, ("pageInfo", "content"),
+             "content", ("id", "label", "sport", "start", "end")),
+    Contract("worldrugby_teams", {"pageSize": 5, "page": 0}, ("pageInfo", "content"),
+             "content", ("id", "sport", "type", "countryCode", "naming")),
+    # ── UEFA Official Competitions (match/standings/compstats.uefa.com — public) ──
+    Contract("uefa_matches", {"competitionId": 1, "seasonYear": 2025, "offset": 0, "limit": 5, "order": "ASC"},
+             list_at="", item_keys=("id", "homeTeam", "awayTeam", "score", "kickOffTime", "competition")),
+    Contract("uefa_standings", {"competitionId": 1, "seasonYear": 2025},
+             list_at="", item_keys=("group", "items", "qualificationLabels", "round", "status")),
+    Contract("uefa_player_rankings", {"competitionId": 1, "seasonYear": 2025, "phase": "TOURNAMENT",
+                                      "stats": "goals", "optionalFields": "PLAYER,TEAM", "order": "DESC",
+                                      "limit": 5, "offset": 0},
+             list_at="", item_keys=("idProvider", "player", "playerId", "statistics", "team", "teamId")),
+    # ── American Soccer Analysis (app.americansocceranalysis.com — public xG/g+) ──
+    Contract("americansocceranalysis_teams", {"league": "mls"},
+             list_at="", item_keys=("team_id", "team_name", "team_short_name", "team_abbreviation")),
+    Contract("americansocceranalysis_team_xgoals", {"league": "mls", "season_name": "2025"},
+             list_at="", item_keys=("team_id", "count_games", "goals_for", "xgoals_for", "xgoals_against", "points", "xpoints")),
+    Contract("americansocceranalysis_team_goals_added", {"league": "mls", "season_name": "2025"},
+             list_at="", item_keys=("team_id", "minutes", "data")),
+    # ── StatsBomb / Hudl Open Data (raw.githubusercontent.com/hudl/open-data) ──
+    Contract("statsbomb_competitions", {},
+             list_at="", item_keys=("competition_id", "season_id", "competition_name", "season_name")),
+    Contract("statsbomb_matches", {"competition_id": 43, "season_id": 106},
+             list_at="", item_keys=("match_id", "match_date", "home_team", "away_team", "home_score", "away_score")),
+    Contract("statsbomb_lineups", {"match_id": 3869685},
+             list_at="", item_keys=("team_id", "team_name", "lineup")),
+    # ── Baseball Savant / MLB Statcast (baseballsavant.mlb.com — CSV, public) ──
+    Contract("baseballsavant_expected_stats", {"type": "batter", "year": 2025, "min": "q", "csv": "true"},
+             list_at="", item_keys=("player_id", "year", "pa", "ba", "est_ba", "est_woba")),
+    Contract("baseballsavant_exit_velo_barrels", {"type": "batter", "year": 2025, "min": "q", "csv": "true"},
+             list_at="", item_keys=("player_id", "attempts", "avg_hit_speed", "barrels", "brl_percent")),
+    Contract("baseballsavant_sprint_speed", {"year": 2025, "min": "10", "csv": "true"},
+             list_at="", item_keys=("player_id", "team", "sprint_speed", "hp_to_1b")),
+    # ── MoneyPuck NHL Analytics (moneypuck.com — CSV, public) ──
+    Contract("moneypuck_teams", {"season": 2025, "game_type": "regular"},
+             list_at="", item_keys=("season", "name", "situation", "games_played", "xGoalsPercentage", "corsiPercentage")),
+    Contract("moneypuck_goalies", {"season": 2025, "game_type": "regular"},
+             list_at="", item_keys=("playerId", "season", "name", "team", "situation", "xGoals", "goals")),
+    # ── nflverse NFL Data (GitHub CSV, public) ──
+    Contract("nflverse_teams", {}, list_at="", item_keys=("season", "team", "nfl", "espn", "pfr", "full")),
+    Contract("nflverse_trades", {}, list_at="", item_keys=("trade_id", "season", "trade_date", "gave", "received")),
+    Contract("nflverse_games", {}, list_at="", item_keys=("game_id", "season", "week", "away_team", "home_team", "spread_line", "total_line")),
+    # ── nfelo NFL Elo Ratings & Spread Projections (GitHub CSV, public) ──
+    Contract("nfelo_elo_snapshot", {}, list_at="", item_keys=("season", "week", "team", "nfelo_base", "qb_adj", "nfelo", "pts_vs_avg")),
+    Contract("nfelo_predictions", {}, list_at="", item_keys=("home_team", "away_team", "nfelo_projected_home_spread")),
+    Contract("nfelo_games", {}, list_at="", item_keys=("game_id", "starting_nfelo_home", "starting_nfelo_away", "hfa_mod")),
+    # ── BartTorvik College Basketball Analytics (barttorvik.com — CSV, public) ──
+    Contract("barttorvik_team_results", {"year": 2025},
+             list_at="", item_keys=("rank", "team", "conf", "record", "adjoe", "adjde", "barthag")),
+    Contract("barttorvik_four_factors", {"year": 2025},
+             list_at="", item_keys=("TeamName", "eFG%", "eFG% Def", "FTR", "OR%", "DR%", "TO%")),
+    # ── FantasyCalc Trade Values (api.fantasycalc.com — public, no auth) ──
+    Contract("fantasycalc_values", {"isDynasty": True, "numQbs": 1, "numTeams": 12, "ppr": 1},
+             list_at="", item_keys=("player", "value", "overallRank", "positionRank", "trend30Day")),
+    # ── TennisMyLife ATP Match History (GitHub CSV, public) ──
+    Contract("tennismylife_season_matches", {"year": 2025},
+             list_at="", item_keys=("tourney_id", "tourney_name", "surface", "winner_name", "loser_name", "score")),
+    Contract("tennismylife_players", {}, list_at="", item_keys=("id", "player", "atpname", "birthdate")),
+    # ── PWHL Official HockeyTech Feed (lscluster.hockeytech.com — public web key) ──
+    Contract("pwhl_seasons", {}, ("SiteKit",)),
+    Contract("pwhl_teams", {"season_id": 5}, ("SiteKit",)),
+    Contract("pwhl_standings", {"season_id": 5}, ("SiteKit",)),
+    # ── Riot LoL Esports Official API (esports-api.lolesports.com — public web key) ──
+    Contract("lolesports_leagues", {"hl": "en-US"}, ("data",)),
+    Contract("lolesports_tournaments", {"leagueId": "98767991302996019", "hl": "en-US"}, ("data",)),
+    Contract("lolesports_schedule", {"leagueId": "98767991302996019", "hl": "en-US"}, ("data",)),
+    # ── OpenWEC Endurance Racing (api.openwec.com — public, no auth) ──
+    Contract("openwec_series", {}, list_at="", item_keys=("id", "key", "name")),
+    Contract("openwec_seasons", {"series_key": "WEC"}, list_at="", item_keys=("id", "raw_id", "year", "label")),
+    Contract("openwec_events", {"series_key": "WEC", "year": 2025}, list_at="", item_keys=("id", "raw_id", "name", "round")),
 ]
 
 

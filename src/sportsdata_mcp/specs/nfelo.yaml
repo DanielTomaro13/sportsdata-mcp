@@ -1,0 +1,93 @@
+spec_version: 1
+
+# nfelo — open-source NFL Elo power ratings, QB adjustments, and market-aware spread
+# projections published by greerreNFL on GitHub as CSV files. Free, keyless.
+#
+# WHY THIS EXISTS ALONGSIDE `nflverse` AND LIVE SPORTSBOOKS. `nflverse` gives historical
+# NFL scores and closing lines; live books give today's spreads; `nfelo` gives the
+# QUANTITATIVE MODEL VIEW — 32-team QB-adjusted Elo power ratings, current-week spread
+# and win-probability projections, and 15+ years of historical game-level modifiers
+# (HFA, bye, division, surface, travel/time-zone, 538 QB value) with opening and closing
+# model lines back to 2009.
+#
+# CSV QUIRK — LEADING UNNAMED INDEX COLUMN: `elo_snapshot.csv` and `nfelo_games.csv`
+# were written by pandas with the default index enabled, so their header starts with a
+# leading comma (`,season,week,...` and `,game_id,starting_nfelo_home,...`). Python's
+# `csv.DictReader` decodes that column harmlessly under the empty-string key `""`
+# (`"0"`, `"1"`, ...); ignore `""` when reading rows. `prediction_tracker.csv` does NOT
+# have the leading index column.
+#
+# SPREAD SIGN CONVENTION: `nfelo_projected_home_spread`, `nfelo_home_line_open`, and
+# `nfelo_home_line_close` follow standard sportsbook notation — NEGATIVE when the HOME
+# team is favoured (e.g. -12.0 = home favoured by 12). That is the OPPOSITE of
+# `nflverse_games.spread_line`, which stores home favourites as positive numbers.
+#
+# Probed live 2026-12-20: elo_snapshot.csv (3 KB), prediction_tracker.csv (<1 KB), and
+# nfelo_games.csv (1.45 MB) all 200 CSV. (wt_ratings.csv 404s and is omitted.)
+
+provider:
+  id: nfelo
+  display_name: "nfelo (NFL Elo power ratings & spread model, CSV)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/Nfelo.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://raw.githubusercontent.com/greerreNFL/nfelo/main/output_data
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "text/csv, text/plain, */*"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 4
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── nfelo.nfl ────────────────────────────────────────────────────────
+  # `nfelo_elo_snapshot` is deliberately FIRST (~3 KB, 32 teams, always populated) so
+  # `doctor` and `coverage` probe a tiny, schedule-independent file.
+  - name: nfelo_elo_snapshot
+    group: nfelo.nfl
+    capabilities: [stats.advanced_metrics, stats.model_predictions]
+    summary: "Current NFL week Elo power ratings for all 32 teams: base team nfelo, quarterback adjustment (qb_adj), combined nfelo rating, and neutral-field points versus average."
+    base: default
+    path: /elo_snapshot.csv
+    auth: default
+    response_format: csv
+    params: []
+    response_hint: "[{'': '0', season, week, team, nfelo_base, qb_adj, nfelo, pts_vs_avg}]  (32 rows, ~3 KB; one row per NFL team). Leading unnamed pandas index column decodes under key '' (empty string) — ignore it. `nfelo = nfelo_base + qb_adj`; `pts_vs_avg` is expected neutral-field point margin vs a league-average team. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "Current 32-team NFL Elo power ratings snapshot"
+        params: {}
+
+  - name: nfelo_predictions
+    group: nfelo.nfl
+    capabilities: [stats.model_predictions]
+    summary: "Current NFL week game projections from the nfelo model: projected home spread, projected home win probability, projected winner, and winner win probability."
+    base: default
+    path: /prediction_tracker.csv
+    auth: default
+    response_format: csv
+    params: []
+    response_hint: "[{home_team, away_team, nfelo_projected_home_spread, nfelo_projected_home_win_probability, projected_winner, projected_winner_probability}]  (~16 rows, <1 KB; current week's NFL slate). Standard sportsbook spread sign: NEGATIVE `nfelo_projected_home_spread` means the HOME team is favoured (e.g. '-12.0' with home win probability '0.862'). No leading unnamed '' column. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "Current NFL week nfelo matchup projections"
+        params: {}
+
+  - name: nfelo_games
+    group: nfelo.nfl
+    capabilities: [stats.model_predictions, stats.closing_odds, stats.advanced_metrics]
+    summary: "Historical NFL game-level Elo ratings since 2009: starting team Elos, situational modifiers (HFA, bye, division, surface, travel, 538 QB), model open/close spreads, and cover probabilities."
+    base: default
+    path: /nfelo_games.csv
+    auth: default
+    response_format: csv
+    params: []
+    response_hint: "[{'': '0', game_id:'2009_01_TEN_PIT', starting_nfelo_home, starting_nfelo_away, hfa_mod, home_bye_mod, away_bye_mod, div_game_mod, dif_surface_mod, home_time_advantage_mod, home_538_qb_adj, away_538_qb_adj, home_net_qb_mod, home_net_bye_mod, nfelo_dif_base, nfelo_dif_open, nfelo_dif_close, nfelo_home_line_open, nfelo_home_line_close, nfelo_home_probability_close, nfelo_home_probability_open, nfelo_home_cover_prob_close, …}]  (~4,854 rows, ~1.45 MB; back to 2009). `game_id` matches `nflverse_games.game_id` (`YYYY_WW_AWAY_HOME`) verbatim. Leading unnamed pandas index column decodes under key '' — ignore it. Negative `nfelo_home_line_*` means HOME team is favoured (opposite of `nflverse_games.spread_line`). ALL VALUES ARE STRINGS."
+    examples:
+      - description: "Historical NFL game Elo ratings, modifiers, and open/close model lines since 2009"
+        params: {}

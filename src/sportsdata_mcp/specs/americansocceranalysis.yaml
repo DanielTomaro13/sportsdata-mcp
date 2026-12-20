@@ -1,0 +1,265 @@
+spec_version: 1
+
+# American Soccer Analysis (app.americansocceranalysis.com/api/v1) — the public
+# analytics API powering ASA's MLS, NWSL, USL Championship, USL League One,
+# MLS Next Pro and USL Super League Expected Goals (xG), Goals Added (g+) and
+# Expected Passing (xPass) models. Free, keyless, no bot challenge, no geo-block.
+#
+# WHY THIS EXISTS ALONGSIDE `espn` AND `statsbomb`. ESPN returns basic MLS/NWSL
+# fixtures and scores, while StatsBomb Open Data is a frozen historical archive of
+# selected European and international tournaments. American Soccer Analysis is the
+# live, multi-season advanced-analytics layer for North American soccer: team and
+# player xG/xA/xPoints, goalkeeper post-shot xG faced, six-component Goals Added
+# (g+) possession value, and Expected Passing (xPass).
+#
+# THREE CONVENTIONS THAT CATCH PEOPLE:
+#   * Opaque 10-character IDs everywhere. Games and analytics endpoints return
+#     `team_id`, `player_id`, `stadium_id`, `manager_id` and `referee_id` hashes
+#     (e.g. `0KPqjA456v`, `0Oq624oPq6`) with NO names attached. Resolve them via
+#     the `americansocceranalysis.reference` endpoints.
+#   * CRITICAL: `/{league}/players` returns HTTP 500 if you pass `season_name` or
+#     `limit`. It accepts optional `player_id` or `player_name` filters ONLY.
+#   * Sign & unit conventions: negative `goals_minus_xgoals_gk` means a goalkeeper
+#     saved MORE goals than expected (better performance); `pass_completion_percentage`
+#     and `xpass_completion_percentage` are 0-1 proportions; pass distances are in yards.
+#
+# Probed live 2026-12-20: teams, players, stadia, managers, referees, games,
+# teams/xgoals, players/xgoals, goalkeepers/xgoals, teams/goals-added,
+# players/goals-added and players/xpass all 200.
+
+provider:
+  id: americansocceranalysis
+  display_name: "American Soccer Analysis (MLS / NWSL / USL xG, g+, xPass)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/AmericanSoccerAnalysis.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://app.americansocceranalysis.com/api/v1
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 3
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── americansocceranalysis.reference ─────────────────────────────────
+  - name: americansocceranalysis_teams
+    group: americansocceranalysis.reference
+    capabilities: [ref.teams]
+    summary: "Every club in an American Soccer Analysis league with its opaque 10-character team_id, full name, short name and 3-letter abbreviation — call this first to resolve team_id hashes returned by games and analytics tools."
+    base: default
+    path: /{league}/teams
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls (Major League Soccer), nwsl (NWSL), uslc (USL Championship), usl1 (USL League One), mlsnp (MLS Next Pro), or usls (USL Super League)." }
+    response_hint: "[{team_id:'0KPqjA456v', team_name:'San Jose Earthquakes', team_short_name:'San Jose', team_abbreviation:'SJE'}]  — ~3.4 KB (31 teams for MLS). Join `team_id` against games, xgoals, goals-added and xpass responses, which carry IDs without team names."
+    examples:
+      - description: "All MLS clubs"
+        params: {league: mls}
+
+  - name: americansocceranalysis_players
+    group: americansocceranalysis.reference
+    capabilities: [ref.players]
+    summary: "Player directory for an ASA league: opaque player_id hash, player_name, birth_date, height, weight, nationality and primary_broad_position — accepts optional player_id or player_name only (season_name/limit return HTTP 500)."
+    base: default
+    path: /{league}/players
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+      - { name: player_id, in: query, type: string, description: "Optional ASA player_id hash (e.g. '0Oq624oPq6') or comma-separated list of hashes. Filter whenever resolving specific IDs to keep responses small." }
+      - { name: player_name, in: query, type: string, description: "Optional exact player name filter (e.g. 'Lionel Messi'). CRITICAL: do NOT pass season_name or limit — the API returns HTTP 500 on unsupported query parameters." }
+    response_hint: "[{player_id:'0Oq624oPq6', player_name, birth_date, height_ft, height_in, weight_lb, nationality, primary_broad_position, primary_general_position, season_name}]  — resolves the opaque `player_id` hashes returned by xgoals, goals-added and xpass tools. Accepts only `player_id` and `player_name` query filters; passing `season_name` or `limit` triggers HTTP 500."
+    examples:
+      - description: "Look up one MLS player by ASA player_id"
+        params: {league: mls, player_id: "0Oq624oPq6"}
+
+  - name: americansocceranalysis_stadia
+    group: americansocceranalysis.reference
+    capabilities: [ref.venues]
+    summary: "Every stadium in an ASA league with its opaque stadium_id, stadium_name, capacity, year_built and pitch metadata — resolves stadium_id references on game records."
+    base: default
+    path: /{league}/stadia
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+    response_hint: "[{stadium_id:'0x5gJZjM7O', stadium_name, capacity, year_built, roof, turf, street, city, province, country, field_x, field_y}]  — resolves `stadium_id` from americansocceranalysis_games."
+    examples:
+      - description: "All MLS stadia"
+        params: {league: mls}
+
+  - name: americansocceranalysis_managers
+    group: americansocceranalysis.reference
+    capabilities: [ref.coaches]
+    summary: "Every head coach / manager in an ASA league with its opaque manager_id, manager_name and nationality — resolves home_manager_id and away_manager_id on game records."
+    base: default
+    path: /{league}/managers
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+    response_hint: "[{manager_id:'vzqoKeZqap', manager_name, nationality}]  — resolves `home_manager_id` and `away_manager_id` from americansocceranalysis_games."
+    examples:
+      - description: "All MLS managers"
+        params: {league: mls}
+
+  - name: americansocceranalysis_referees
+    group: americansocceranalysis.reference
+    capabilities: [ref.officials]
+    summary: "Every match referee in an ASA league with its opaque referee_id, referee_name, birth_date and nationality — resolves referee_id on game records."
+    base: default
+    path: /{league}/referees
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+    response_hint: "[{referee_id:'Pk5LRpDQOW', referee_name, birth_date, nationality}]  — resolves `referee_id` from americansocceranalysis_games."
+    examples:
+      - description: "All MLS referees"
+        params: {league: mls}
+
+  # ─── americansocceranalysis.matches ───────────────────────────────────
+  - name: americansocceranalysis_games
+    group: americansocceranalysis.matches
+    capabilities: [sport.fixtures_by_date, sport.match_score]
+    summary: "Match schedule and results for an ASA league season with UTC kickoff timestamp, final scores, expanded_minutes, matchday, knockout flag, status and opaque entity IDs."
+    base: default
+    path: /{league}/games
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+      - { name: season_name, in: query, type: string, description: "Four-digit season year (e.g. '2025') or comma-separated years (e.g. '2024,2025'). Strongly recommended to avoid returning every historical season." }
+      - { name: team_id, in: query, type: string, description: "Optional ASA team_id hash (or comma-separated hashes) from americansocceranalysis_teams to restrict to one club's matches." }
+      - { name: game_id, in: query, type: string, description: "Optional ASA game_id hash (or comma-separated hashes) to fetch specific matches." }
+      - { name: stage_name, in: query, type: string, description: "Optional competition stage filter, e.g. 'Regular Season' or 'MLS Cup Playoffs'." }
+    response_hint: "[{game_id:'Vj589JGmq8', date_time_utc:'2025-12-06 19:30:00 UTC', home_score:3, away_score:1, home_team_id:'zeQZkL1MKw', away_team_id:'lgpMOvnQzy', referee_id, stadium_id, home_manager_id, away_manager_id, expanded_minutes:102, season_name:'2025', matchday:43, attendance, knockout_game:true, status:'FullTime', last_updated_utc}]  — ~233 KB for a full 2025 MLS season (540 games). Teams, stadia, managers and referees are opaque IDs; resolve via americansocceranalysis.reference."
+    examples:
+      - description: "All 2025 MLS games"
+        params: {league: mls, season_name: "2025"}
+
+  # ─── americansocceranalysis.analytics ─────────────────────────────────
+  - name: americansocceranalysis_team_xgoals
+    group: americansocceranalysis.analytics
+    capabilities: [stats.team_season, stats.advanced_metrics]
+    summary: "Team-level Expected Goals (xG) and Expected Points (xPoints) for an ASA league season: shots, goals, xG for/against, xGD, goal difference minus xGD, points and xPoints."
+    base: default
+    path: /{league}/teams/xgoals
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+      - { name: season_name, in: query, type: string, description: "Four-digit season year (e.g. '2025') or comma-separated years." }
+      - { name: team_id, in: query, type: string, description: "Optional ASA team_id hash (or comma-separated hashes) from americansocceranalysis_teams." }
+      - { name: stage_name, in: query, type: string, description: "Optional stage filter, e.g. 'Regular Season' or 'MLS Cup Playoffs'." }
+      - { name: start_date, in: query, type: string, description: "Optional inclusive start date filter (YYYY-MM-DD)." }
+      - { name: end_date, in: query, type: string, description: "Optional inclusive end date filter (YYYY-MM-DD)." }
+      - { name: split_by_games, in: query, type: boolean, description: "When true, return one row per team per match instead of season totals." }
+      - { name: split_by_seasons, in: query, type: boolean, description: "When true across multiple seasons, keep separate rows per season." }
+    response_hint: "[{team_id:'0KPqjA456v', count_games:34, shots_for:524, shots_against:424, goals_for:58, goals_against:61, goal_difference:-3, xgoals_for:64.7256, xgoals_against:54.889, xgoal_difference:9.8365, goal_difference_minus_xgoal_difference:-12.8365, points:41, xpoints:53.305}]  — ~8.5 KB (30 clubs in 2025 MLS). Resolve `team_id` with americansocceranalysis_teams."
+    examples:
+      - description: "2025 MLS team expected goals and expected points"
+        params: {league: mls, season_name: "2025"}
+
+  - name: americansocceranalysis_player_xgoals
+    group: americansocceranalysis.analytics
+    capabilities: [stats.player_season, stats.advanced_metrics]
+    summary: "Outfield player Expected Goals (xG), Expected Assists (xA), post-shot placement (xPlace) and Points Added for an ASA league season — includes shots, key passes, goals minus xG and xG+xA."
+    base: default
+    path: /{league}/players/xgoals
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+      - { name: season_name, in: query, type: string, description: "Four-digit season year (e.g. '2025') or comma-separated years." }
+      - { name: player_id, in: query, type: string, description: "Optional ASA player_id hash (or comma-separated hashes) from americansocceranalysis_players." }
+      - { name: team_id, in: query, type: string, description: "Optional ASA team_id hash (or comma-separated hashes) from americansocceranalysis_teams." }
+      - { name: minimum_minutes, in: query, type: integer, description: "Minimum minutes played threshold — useful for trimming ~331 KB unfiltered full-season responses." }
+      - { name: minimum_shots, in: query, type: integer, description: "Minimum shots attempted threshold." }
+      - { name: general_position, in: query, type: string, description: "Optional position filter (e.g. 'ST', 'W', 'AM', 'CM', 'DM', 'FB', 'CB', 'GK')." }
+      - { name: stage_name, in: query, type: string, description: "Optional stage filter, e.g. 'Regular Season' or 'MLS Cup Playoffs'." }
+      - { name: split_by_teams, in: query, type: boolean, description: "When true, split rows for players who played for multiple clubs in the window." }
+      - { name: split_by_seasons, in: query, type: boolean, description: "When true across multiple seasons, keep one row per season." }
+    response_hint: "[{player_id:'0Oq624oPq6', team_id:'jYQJ19EqGR', general_position:'FB', minutes_played:1634, shots:12, shots_on_target:5, goals:3, xgoals:1.1918, xplace:0.3516, goals_minus_xgoals:1.8082, key_passes:8, primary_assists:2, xassists:1.8869, primary_assists_minus_xassists:0.1131, goals_plus_primary_assists:5, xgoals_plus_xassists:3.0787, points_added:1.5481, xpoints_added:0.6115}]  — ~331 KB unfiltered (854 players in 2025 MLS). Resolve `player_id` and `team_id` via americansocceranalysis_players and americansocceranalysis_teams."
+    examples:
+      - description: "2025 MLS player expected goals and assists"
+        params: {league: mls, season_name: "2025"}
+
+  - name: americansocceranalysis_goalkeeper_xgoals
+    group: americansocceranalysis.analytics
+    capabilities: [stats.player_season, stats.advanced_metrics]
+    summary: "Goalkeeper post-shot Expected Goals faced (xGoals GK faced) for an ASA league season: shots faced, saves, goals conceded, headed shot share, goals minus xG faced and G/xG ratio."
+    base: default
+    path: /{league}/goalkeepers/xgoals
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+      - { name: season_name, in: query, type: string, description: "Four-digit season year (e.g. '2025') or comma-separated years." }
+      - { name: player_id, in: query, type: string, description: "Optional ASA player_id hash (or comma-separated hashes)." }
+      - { name: team_id, in: query, type: string, description: "Optional ASA team_id hash (or comma-separated hashes)." }
+      - { name: minimum_minutes, in: query, type: integer, description: "Minimum minutes played threshold." }
+      - { name: minimum_shots_faced, in: query, type: integer, description: "Minimum shots on target faced threshold." }
+      - { name: stage_name, in: query, type: string, description: "Optional stage filter, e.g. 'Regular Season' or 'MLS Cup Playoffs'." }
+    response_hint: "[{player_id:'0Oq6woOxQ6', team_id:'mKAqBBmqbg', minutes_played:2251, shots_faced:107, goals_conceded:43, saves:62, share_headed_shots:0.1682, xgoals_gk_faced:40.5192, goals_minus_xgoals_gk:2.4809, goals_divided_by_xgoals_gk:1.0612}]  — ~16 KB (67 goalkeepers in 2025 MLS). NOTE sign convention: NEGATIVE `goals_minus_xgoals_gk` (and `goals_divided_by_xgoals_gk < 1.0`) indicates better-than-expected shot stopping."
+    examples:
+      - description: "2025 MLS goalkeeper post-shot xG"
+        params: {league: mls, season_name: "2025"}
+
+  - name: americansocceranalysis_team_goals_added
+    group: americansocceranalysis.analytics
+    capabilities: [stats.team_season, stats.advanced_metrics]
+    summary: "Team-level Goals Added (g+) possession-value ratings for an ASA league season, split by action type (Passing, Interrupting, Shooting, Receiving, Dribbling, Fouling) for and against."
+    base: default
+    path: /{league}/teams/goals-added
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+      - { name: season_name, in: query, type: string, description: "Four-digit season year (e.g. '2025') or comma-separated years." }
+      - { name: team_id, in: query, type: string, description: "Optional ASA team_id hash (or comma-separated hashes)." }
+      - { name: stage_name, in: query, type: string, description: "Optional stage filter, e.g. 'Regular Season' or 'MLS Cup Playoffs'." }
+    response_hint: "[{team_id:'0KPqjA456v', minutes:3456, data:[{action_type:'Passing'|'Interrupting'|'Shooting'|'Receiving'|'Dribbling'|'Fouling', num_actions_for, goals_added_for, num_actions_against, goals_added_against}]}]  — ~29 KB (30 clubs in 2025 MLS). Per-action breakdowns live inside the nested `data` array."
+    examples:
+      - description: "2025 MLS team Goals Added (g+)"
+        params: {league: mls, season_name: "2025"}
+
+  - name: americansocceranalysis_player_goals_added
+    group: americansocceranalysis.analytics
+    capabilities: [stats.player_season, stats.advanced_metrics]
+    summary: "Player-level Goals Added (g+) possession-value ratings for an ASA league season, with raw and above-position-average g+ across six action types (Dribbling, Fouling, Interrupting, Passing, Receiving, Shooting)."
+    base: default
+    path: /{league}/players/goals-added
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+      - { name: season_name, in: query, type: string, description: "Four-digit season year (e.g. '2025') or comma-separated years." }
+      - { name: player_id, in: query, type: string, description: "Optional ASA player_id hash (or comma-separated hashes)." }
+      - { name: team_id, in: query, type: string, description: "Optional ASA team_id hash (or comma-separated hashes)." }
+      - { name: minimum_minutes, in: query, type: integer, description: "Minimum minutes played threshold (recommended to trim the ~571 KB unfiltered full-season payload)." }
+      - { name: general_position, in: query, type: string, description: "Optional position filter (e.g. 'ST', 'W', 'AM', 'CM', 'DM', 'FB', 'CB')." }
+      - { name: stage_name, in: query, type: string, description: "Optional stage filter, e.g. 'Regular Season' or 'MLS Cup Playoffs'." }
+    response_hint: "[{player_id:'0Oq624oPq6', team_id:'jYQJ19EqGR', general_position:'FB', minutes_played:1634, data:[{action_type:'Dribbling'|'Fouling'|'Interrupting'|'Passing'|'Receiving'|'Shooting', goals_added_raw, goals_added_above_avg, count_actions}]}]  — LARGE (~571 KB unfiltered, 787 players in 2025 MLS). Pass `minimum_minutes`, `team_id`, or `player_id` to narrow. Sum `goals_added_above_avg` across `data[]` for a player's total g+ above positional average."
+    examples:
+      - description: "2025 MLS player Goals Added (g+)"
+        params: {league: mls, season_name: "2025"}
+
+  - name: americansocceranalysis_player_xpass
+    group: americansocceranalysis.analytics
+    capabilities: [stats.player_season, stats.advanced_metrics]
+    summary: "Player Expected Passing (xPass) model for an ASA league season: attempted passes, actual vs expected completion rate, passes completed over expected (total and per 100), pass distance and touch share."
+    base: default
+    path: /{league}/players/xpass
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [mls, nwsl, uslc, usl1, mlsnp, usls], description: "ASA league slug: mls, nwsl, uslc, usl1, mlsnp, or usls." }
+      - { name: season_name, in: query, type: string, description: "Four-digit season year (e.g. '2025') or comma-separated years." }
+      - { name: player_id, in: query, type: string, description: "Optional ASA player_id hash (or comma-separated hashes)." }
+      - { name: team_id, in: query, type: string, description: "Optional ASA team_id hash (or comma-separated hashes)." }
+      - { name: minimum_minutes, in: query, type: integer, description: "Minimum minutes played threshold." }
+      - { name: minimum_passes, in: query, type: integer, description: "Minimum attempted passes threshold." }
+      - { name: general_position, in: query, type: string, description: "Optional position filter (e.g. 'ST', 'W', 'AM', 'CM', 'DM', 'FB', 'CB', 'GK')." }
+      - { name: stage_name, in: query, type: string, description: "Optional stage filter, e.g. 'Regular Season' or 'MLS Cup Playoffs'." }
+    response_hint: "[{player_id:'0Oq624oPq6', team_id:'jYQJ19EqGR', general_position:'FB', minutes_played:1634, attempted_passes:793, pass_completion_percentage:0.8235, xpass_completion_percentage:0.8099, passes_completed_over_expected:10.7305, passes_completed_over_expected_p100:1.3532, avg_distance_yds:16.5458, avg_vertical_distance_yds:1.5205, share_team_touches:0.0655, count_games:23}]  — ~328 KB unfiltered (854 players in 2025 MLS). NOTE units: completion percentages are 0-1 proportions (0.8235 = 82.35%), `passes_completed_over_expected_p100` is per 100 passes, and distances are in YARDS."
+    examples:
+      - description: "2025 MLS player expected passing (xPass)"
+        params: {league: mls, season_name: "2025"}

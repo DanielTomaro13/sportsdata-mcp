@@ -1,0 +1,121 @@
+spec_version: 1
+
+# MoneyPuck — public NHL expected goals (xG), Corsi, Fenwick, danger-zone, goalie,
+# skater, and line-combination analytics served as per-season CSV downloads. Free,
+# keyless, no signup, no bot challenge.
+#
+# WHY THIS EXISTS ALONGSIDE `nhl`. The `nhl` provider (api-web.nhle.com) supplies
+# schedules, live scores, box scores, rosters, standings, and traditional point/save
+# leaders. MoneyPuck adds the public NHL analytics layer: flurry- and score/venue-
+# adjusted expected goals (xG), Corsi/Fenwick possession shares, Game Score, goalie
+# Goals Saved Above Expected (xGoals vs goals) with danger-zone breakdowns, and
+# forward-line / defensive-pair performance split across five game situations.
+#
+# SHARED PLAYER IDS, DIFFERENT SEASON FORMAT.
+#   * `playerId` on `moneypuck_goalies` and `moneypuck_skaters` is the exact official
+#     7-digit NHL playerId (e.g. 8478048 = Igor Shesterkin) matching `nhl_player`.
+#   * `season` here is the 4-digit START year (`2025` = 2025-26, `2024` = 2024-25),
+#     NOT the NHL API's concatenated 8-digit `20252026`.
+#
+# FIVE SITUATION ROWS PER ENTITY. Every team, goalie, skater, and line appears up to
+# five times with `situation` in {all, 5on5, 5on4, 4on5, other}. Always filter on
+# `situation` (typically '5on5' or 'all') before ranking or aggregating!
+#
+# PAYLOAD SIZES & QUIRKS (verified live 2026-12-20):
+#   * `teams.csv` (~100 KB, 160 rows) and `goalies.csv` (~93 KB, ~490 rows) are light.
+#   * `skaters.csv` (~3.4 MB, ~4,700 rows) and `lines.csv` (~1.6 MB, ~3,000 rows) are
+#     LARGE for regular seasons (playoffs files are much smaller).
+#   * `teams.csv` has a duplicate `team` header (columns 0 and 3, identical values);
+#     Python's csv.DictReader collapses it cleanly into one `team` key.
+#   * Ice-time column is camelCase `iceTime` in `teams.csv` and lowercase `icetime` in
+#     `goalies.csv`, `skaters.csv`, and `lines.csv` — measured in SECONDS everywhere.
+#   * Every CSV cell arrives as a STRING — cast numeric columns before math or sorting.
+#
+# Probed live 2026-12-20: teams, goalies, skaters, and lines all returned HTTP 200 CSV.
+
+provider:
+  id: moneypuck
+  display_name: "MoneyPuck (NHL expected goals & analytics, moneypuck.com, CSV)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/MoneyPuck.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://moneypuck.com/moneypuck/playerData/seasonSummary
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "text/csv, */*"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 2
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── moneypuck.nhl ────────────────────────────────────────────────────
+  - name: moneypuck_teams
+    group: moneypuck.nhl
+    capabilities: [stats.advanced_metrics, stats.team_season]
+    summary: "NHL team-level MoneyPuck season summary (~100 KB, 160 rows): expected goals (xG%), Corsi%, Fenwick%, adjusted xG, shots, and goals for/against across 5 situations."
+    base: default
+    path: /{season}/{game_type}/teams.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: season, in: path, type: integer, required: true, description: "NHL season START year (4 digits, e.g. 2025 for 2025-26, 2024 for 2024-25; available from 2008 onward)." }
+      - { name: game_type, in: path, type: string, default: regular, enum: [regular, playoffs], description: "Season phase: 'regular' (regular season, default) or 'playoffs' (Stanley Cup Playoffs)." }
+    response_hint: "[{team, season, name, position:'Team Level', situation:'all'|'5on5'|'5on4'|'4on5'|'other', games_played, xGoalsPercentage, corsiPercentage, fenwickPercentage, iceTime, xOnGoalFor, xGoalsFor, flurryAdjustedxGoalsFor, scoreVenueAdjustedxGoalsFor, shotsOnGoalFor, shotAttemptsFor, goalsFor, …and matching *Against columns}] (~100 KB, 160 rows = 32 teams × 5 situations). Filter on situation first; iceTime is in seconds (camelCase here, lowercase icetime in player/line CSVs); percentages are 0-1 decimals; all values are strings."
+    examples:
+      - description: "2025-26 NHL regular-season team analytics"
+        params: {season: 2025, game_type: regular}
+
+  - name: moneypuck_goalies
+    group: moneypuck.nhl
+    capabilities: [stats.advanced_metrics, stats.player_season, stats.leaders_season]
+    summary: "NHL goalie MoneyPuck season summary (~93 KB, ~490 rows): expected goals vs goals allowed (GSAx), low/medium/high-danger shots and xG, rebounds, and freezes by situation."
+    base: default
+    path: /{season}/{game_type}/goalies.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: season, in: path, type: integer, required: true, description: "NHL season START year (4 digits, e.g. 2025 for 2025-26, 2024 for 2024-25; available from 2008 onward)." }
+      - { name: game_type, in: path, type: string, default: regular, enum: [regular, playoffs], description: "Season phase: 'regular' (regular season, default) or 'playoffs' (Stanley Cup Playoffs)." }
+    response_hint: "[{playerId, season, name, team, position:'G', situation:'all'|'5on5'|'5on4'|'4on5'|'other', games_played, icetime, xGoals, goals, unblocked_shot_attempts, xRebounds, rebounds, xFreeze, freeze, xOnGoal, ongoal, flurryAdjustedxGoals, lowDangerShots, mediumDangerShots, highDangerShots, lowDangerxGoals, mediumDangerxGoals, highDangerxGoals, …}] (~93 KB, ~490 rows; 5 situation rows per goalie). playerId matches nhl_player; GSAx = xGoals - goals; icetime is in seconds; all values are strings."
+    examples:
+      - description: "2025-26 NHL regular-season goalie analytics"
+        params: {season: 2025, game_type: regular}
+
+  - name: moneypuck_skaters
+    group: moneypuck.nhl
+    capabilities: [stats.advanced_metrics, stats.player_season, stats.leaders_season]
+    summary: "NHL skater MoneyPuck season summary (LARGE: ~3.4 MB, ~4,700 rows): Game Score, on-ice/off-ice xG%, Corsi%, Fenwick%, and individual (I_F_*) expected goals and scoring by situation."
+    base: default
+    path: /{season}/{game_type}/skaters.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: season, in: path, type: integer, required: true, description: "NHL season START year (4 digits, e.g. 2025 for 2025-26, 2024 for 2024-25; available from 2008 onward)." }
+      - { name: game_type, in: path, type: string, default: regular, enum: [regular, playoffs], description: "Season phase: 'regular' (regular season, default; LARGE ~3.4 MB) or 'playoffs' (much smaller)." }
+    response_hint: "LARGE (~3.4 MB, ~4,700 rows for regular season): [{playerId, season, name, team, position:'C'|'L'|'R'|'D', situation:'all'|'5on5'|'5on4'|'4on5'|'other', games_played, icetime, shifts, gameScore, onIce_xGoalsPercentage, offIce_xGoalsPercentage, onIce_corsiPercentage, offIce_corsiPercentage, onIce_fenwickPercentage, offIce_fenwickPercentage, iceTimeRank, I_F_xOnGoal, I_F_xGoals, I_F_goals, …}] (5 situation rows per skater). playerId matches nhl_player; I_F_* = individual stats; icetime in seconds; percentages 0-1; all values are strings."
+    examples:
+      - description: "2025-26 NHL regular-season skater analytics (large ~3.4 MB payload)"
+        params: {season: 2025, game_type: regular}
+
+  - name: moneypuck_lines
+    group: moneypuck.nhl
+    capabilities: [stats.advanced_metrics, stats.team_season]
+    summary: "NHL forward-line and defensive-pair MoneyPuck season summary (LARGE: ~1.6 MB, ~3,000 rows): xGoals%, Corsi%, Fenwick%, and shot/goal totals for player combinations by situation."
+    base: default
+    path: /{season}/{game_type}/lines.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: season, in: path, type: integer, required: true, description: "NHL season START year (4 digits, e.g. 2025 for 2025-26, 2024 for 2024-25; available from 2008 onward)." }
+      - { name: game_type, in: path, type: string, default: regular, enum: [regular, playoffs], description: "Season phase: 'regular' (regular season, default; LARGE ~1.6 MB) or 'playoffs' (much smaller)." }
+    response_hint: "LARGE (~1.6 MB, ~3,000 rows for regular season): [{lineId, season, name:'Donato-Bedard-Mikheyev', team, position:'line'|'pairing', situation:'all'|'5on5'|'5on4'|'4on5'|'other', games_played, icetime, iceTimeRank, xGoalsPercentage, corsiPercentage, fenwickPercentage, xOnGoalFor, xGoalsFor, flurryAdjustedxGoalsFor, scoreVenueAdjustedxGoalsFor, shotsOnGoalFor, shotAttemptsFor, goalsFor, …and *Against columns}]. lineId concatenates players' 7-digit NHL ids (keep as string); icetime in seconds; percentages 0-1; all values are strings."
+    examples:
+      - description: "2025-26 NHL regular-season forward lines and defense pairings (large ~1.6 MB payload)"
+        params: {season: 2025, game_type: regular}

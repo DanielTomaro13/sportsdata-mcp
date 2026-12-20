@@ -1,0 +1,145 @@
+spec_version: 1
+
+# SX Bet (api.sx.bet) — on-chain peer-to-peer sports betting & prediction exchange.
+#
+# Public, keyless REST read API on a single host (https://api.sx.bet). Every market
+# discovery, fixture, league, sport, and public trade-tape endpoint works anonymously
+# with no API key and no wallet signature (signing is only required for order placement,
+# which stays out of scope under the repo-wide no-money invariant).
+#
+# WHY THIS IS HERE ALONGSIDE KALSHI / POLYMARKET / PINNACLE:
+#   * SX Bet is a dedicated P2P sports CLOB exchange with transparent public trade fills
+#     (`/trades-v3/public`), giving sharp exchange-implied probabilities across NBA, NFL,
+#     NHL, MLB, soccer, tennis, MMA, golf, and esports without an API key.
+#
+# KEY CONVENTIONS & GOTCHAS:
+#   * Every response is enveloped as `{"status": "success", "data": ...}`.
+#   * `/fixture/active` REQUIRES `leagueId` (integer >= 0), NOT `sportId` — passing
+#     `sportId` without `leagueId` returns HTTP 400 (`leagueId must be an integer number`).
+#   * `/markets/active` uses PLURAL `sportIds` (comma-separated string, e.g. `"1"` or `"1,8"`)
+#     but SINGULAR `leagueId` (integer). Paginated via `data.nextKey` -> `paginationKey`.
+#   * Trade prices (`weightedAverageOdds`) are implied probabilities scaled by 10^20
+#     (e.g. `"47238337003909025726"` = 0.4724 implied prob -> 10^20 / value ≈ 2.117 decimal).
+#     Stakes and returns (`totalStake`, `totalReturn`) are string integers in base-token
+#     atomic units (6 decimals for USDC, so `"96876382"` = 96.88 USDC).
+#   * Legacy `/orders` (OrderBook V2) returns HTTP 400 ("OrderBook V2 is no longer supported")
+#     and is deliberately not modelled.
+#
+# Probed live 2026-12-20: /sports (30 sports), /leagues?sportId=1 (50 leagues),
+# /fixture/active?leagueId=1, /markets/active?sportIds=1&pageSize=20, /markets/popular,
+# and /trades-v3/public?perPage=20 all returned 200 with verified JSON shapes.
+
+provider:
+  id: sxbet
+  display_name: "SX Bet (on-chain P2P sports betting exchange)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/SXBet.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://api.sx.bet
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 5
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── sxbet.reference — sports and leagues id discovery ────────────────
+  - name: sxbet_sports
+    group: sxbet.reference
+    capabilities: [sport.competitions_list]
+    summary: "All 30 supported sports on SX Bet with numeric sportId values (1=Basketball, 2=Hockey, 3=Baseball, 5=Soccer, 6=Tennis, 7=MMA, 8=Football)."
+    base: default
+    path: /sports
+    auth: default
+    response_hint: "{status:'success', data:[{sportId, label}]}  (30 sports; feed sportId into sxbet_leagues or sportIds into sxbet_markets_active)"
+    examples:
+      - description: "All supported sports"
+        params: {}
+
+  - name: sxbet_leagues
+    group: sxbet.reference
+    capabilities: [sport.competitions_list]
+    summary: "Leagues on SX Bet with numeric leagueId and active status, optionally filtered to one sportId (e.g. sportId=1 for NBA/NCAA basketball)."
+    base: default
+    path: /leagues
+    auth: default
+    params:
+      - { name: sportId, in: query, type: integer, description: "Optional numeric sportId from sxbet_sports (e.g. 1=Basketball, 2=Hockey, 5=Soccer, 8=Football)." }
+    response_hint: "{status:'success', data:[{leagueId, label, sportId, active}]}  (feed leagueId into sxbet_fixtures or sxbet_markets_active)"
+    examples:
+      - description: "Basketball leagues (NBA=1, NCAA=2, …)"
+        params: { sportId: 1 }
+
+  # ─── sxbet.markets — active markets, fixtures, popular, public trades ─
+  - name: sxbet_markets_active
+    group: sxbet.markets
+    capabilities: [prediction.markets_list, sport.event_markets]
+    summary: "Active binary betting markets on the SX Bet CLOB exchange, filterable by sportIds, leagueId, eventId, main line, or live-only, with cursor pagination."
+    base: default
+    path: /markets/active
+    auth: default
+    params:
+      - { name: sportIds, in: query, type: string, description: "Comma-separated numeric sport ids from sxbet_sports (e.g. '1' for Basketball, '1,8' for Basketball+Football). Note plural parameter name." }
+      - { name: leagueId, in: query, type: integer, description: "Filter to a single numeric leagueId from sxbet_leagues (e.g. 1 for NBA)." }
+      - { name: eventId, in: query, type: string, description: "Filter to one fixture's eventId / sportXeventId including its prefix letter (e.g. 'L19767209')." }
+      - { name: onlyMainLine, in: query, type: boolean, description: "When true, return only the primary line for spreads and totals." }
+      - { name: liveOnly, in: query, type: boolean, description: "When true, return only markets currently open for in-play (live) betting." }
+      - { name: betGroup, in: query, type: string, description: "Restrict to a specific betting group. Cannot be combined with type." }
+      - { name: type, in: query, type: string, description: "Comma-separated market type ids (e.g. '1,2,3,226'). Cannot be combined with betGroup." }
+      - { name: pageSize, in: query, type: integer, default: 20, description: "Markets per page (1-50, default 20)." }
+      - { name: paginationKey, in: query, type: string, description: "Pagination cursor from the previous response's data.nextKey." }
+    response_hint: "{status:'success', data:{markets:[{status, marketHash, outcomeOneName, outcomeTwoName, outcomeVoidName, teamOneName, teamTwoName, type, gameTime, sportXeventId, liveEnabled, sportLabel, sportId, leagueId, tradingModes:['CLOB']}], nextKey}}"
+    examples:
+      - description: "First 20 active basketball markets"
+        params: { sportIds: "1", pageSize: 20 }
+
+  - name: sxbet_fixtures
+    group: sxbet.markets
+    capabilities: [sport.competition_screen]
+    summary: "Active scheduled and live fixtures for one league on SX Bet, returning eventId values needed to query per-event markets and trades."
+    base: default
+    path: /fixture/active
+    auth: default
+    params:
+      - { name: leagueId, in: query, type: integer, required: true, description: "Required numeric leagueId from sxbet_leagues (e.g. 1 for NBA). NOTE: this endpoint requires leagueId, NOT sportId." }
+    response_hint: "{status:'success', data:[{leagueId, leagueLabel, sportId, eventId, participantOneId, participantTwoId, …}]}  (pass eventId into sxbet_markets_active or sxbet_trades)"
+    examples:
+      - description: "Active NBA fixtures"
+        params: { leagueId: 1 }
+
+  - name: sxbet_markets_popular
+    group: sxbet.markets
+    capabilities: [prediction.markets_list, sport.event_markets]
+    summary: "Curated trending and high-activity markets currently featured on the SX Bet exchange (may return an empty data array when none are featured)."
+    base: default
+    path: /markets/popular
+    auth: default
+    response_hint: "{status:'success', data:[{marketHash, outcomeOneName, outcomeTwoName, sportXeventId, sportId, leagueId, …}]}  (data may be [] when no popular markets are pinned)"
+    examples:
+      - description: "Currently featured popular markets"
+        params: {}
+
+  - name: sxbet_trades
+    group: sxbet.markets
+    capabilities: [prediction.trades]
+    summary: "Public recent trade tape (v3) on SX Bet with stakes, returns, and 10^20-scaled implied-probability odds, optionally filtered by marketHash or eventId."
+    base: default
+    path: /trades-v3/public
+    auth: default
+    params:
+      - { name: marketHash, in: query, type: string, description: "Filter fills to one 0x-prefixed marketHash (takes precedence over eventId if both are supplied)." }
+      - { name: eventId, in: query, type: string, description: "Filter fills to one fixture's eventId / sportXeventId (e.g. 'L19767209')." }
+      - { name: perPage, in: query, type: integer, default: 20, description: "Number of trade rows per page (1-100, default 20)." }
+      - { name: nextKey, in: query, type: string, description: "Pagination cursor from the previous response." }
+    response_hint: "{status:'success', data:{trades:[{tradeId, marketHash, isBettingOutcomeOne, isParlay, totalStake, totalReturn, weightedAverageOdds, betTime, gameTime, userAddress, …}], …}}  — UNITS: weightedAverageOdds is implied probability * 10^20 (decimal odds = 10^20 / weightedAverageOdds); totalStake/totalReturn are atomic token integers (USDC = 6 decimals)"
+    examples:
+      - description: "20 most recent public trades across the exchange"
+        params: { perPage: 20 }

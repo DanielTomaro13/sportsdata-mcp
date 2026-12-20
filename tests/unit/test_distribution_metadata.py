@@ -102,7 +102,10 @@ def test_readme_australian_book_claim_is_accurate():
     assert claimed_au == au_tools, f"README claims {claimed_au} AU tools, actual {au_tools}"
     assert len(au) == 8, f"README says eight Australian books, specs declare {len(au)}"
 
-    claimed_rest = int(_re.search(r"\*\*(\d+)\s*\n?tools across (\d+) providers\*\*", section).group(1))
+    m_rest = _re.search(r"\*\*(\d+)\s*\n?tools across (\d+) providers\*\*", section)
+    assert m_rest is not None, "README missing non-AU tools/providers claim"
+    claimed_rest = int(m_rest.group(1))
+    claimed_rest_provs = int(m_rest.group(2))
     assert claimed_rest == rest_tools, f"README claims {claimed_rest} non-AU tools, actual {rest_tools}"
 
     # "…K of those need no key" was the one number here nothing checked, which is how
@@ -111,6 +114,9 @@ def test_readme_australian_book_claim_is_accurate():
     from sportsdata_mcp.spec import key_required
 
     rest = [s for s in load_all_specs() if (s.provider.region or []) != ["AU"]]
+    assert claimed_rest_provs == len(rest), (
+        f"README claims {claimed_rest_provs} non-AU providers, actual {len(rest)}"
+    )
     keyless = sum(
         1 for s in rest for t in s.all_tools()
         if not key_required(s.provider, getattr(t, "auth", "default"))
@@ -122,14 +128,10 @@ def test_readme_australian_book_claim_is_accurate():
 def test_every_manifest_key_maps_to_a_real_env_var():
     """A key prompt that writes an env var nothing reads is worse than no prompt: the
     user pastes a credential, sees no error, and gets no data."""
+    from sportsdata_mcp.spec import auth_env_names
+
     manifest = json.loads((ROOT / "manifest.json").read_text())
-    declared = {
-        env
-        for spec in load_all_specs()
-        for auth in spec.provider.auth.values()
-        for attr in ("env", "username_env", "password_env")
-        if (env := getattr(auth, attr, None))
-    }
+    declared = {env for spec in load_all_specs() for env in auth_env_names(spec.provider)}
     for name in manifest["server"]["mcp_config"]["env"]:
         assert name in declared, f"manifest sets {name}, but no spec reads it"
 

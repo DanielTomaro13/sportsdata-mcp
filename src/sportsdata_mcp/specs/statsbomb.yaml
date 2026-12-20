@@ -1,0 +1,126 @@
+spec_version: 1
+
+# StatsBomb Open Data (raw.githubusercontent.com/hudl/open-data/master/data) —
+# Hudl/StatsBomb's curated public archive of football event-level and 360 freeze-frame
+# tracking data, published as static JSON files on GitHub. Free, keyless, no bot
+# challenge, no geo-block.
+#
+# WHY THIS EXISTS ALONGSIDE LEAGUE FEEDS AND `americansocceranalysis`. League APIs
+# (`premierleague`, `laliga`, `seriea`, `openligadb`) give you scores, tables and
+# season aggregates, and ASA gives you season-level xG/g+/xPass for North American
+# leagues. StatsBomb Open Data is the spatial play-by-play research archive: every
+# single pass, shot (with `statsbomb_xg` and shot freeze-frame), carry, pressure,
+# defensive action and — for 360-enabled tournaments such as the 2022 FIFA World Cup
+# and UEFA Euro 2024 — full camera freeze-frame player coordinates per event.
+#
+# THREE THINGS THAT CATCH PEOPLE:
+#   * Static JSON served as `text/plain; charset=utf-8` from `raw.githubusercontent.com`.
+#     There is NO server-side filtering or pagination: every call returns the whole file.
+#     The HTTP client accepts valid JSON labelled `text/plain` transparently.
+#   * PAYLOAD SIZES VARY BY 300x: `competitions.json` is ~35 KB and `lineups/{id}.json`
+#     is ~28 KB, whereas `events/{id}.json` is ~2-4 MB (~4,400 events for the 2022 World
+#     Cup Final) and `three-sixty/{id}.json` is ~5-10 MB (~9.0 MB for match 3869685).
+#   * NOT EVERY MATCH HAS 360 DATA. Check `match_available_360` in `statsbomb_competitions`
+#     or `match_status_360` in `statsbomb_matches` before calling `statsbomb_three_sixty` —
+#     matches without 360 coverage return HTTP 404.
+#
+# COORDINATE SYSTEM: StatsBomb's 120 x 80 yard pitch, attacking left-to-right for the
+# acting team (`[0, 0]` top-left, `[120, 40]` center of attacking goal, `[60, 40]` center
+# spot).
+#
+# Probed live 2026-12-20: competitions (80 rows), matches/43/106 (64 rows, 2022 World
+# Cup), lineups/3869685 (2 teams), events/3869685 (4,407 events, 3.76 MB), and
+# three-sixty/3869685 (3,683 frames, 9.03 MB) all 200.
+
+provider:
+  id: statsbomb
+  display_name: "StatsBomb Open Data (Hudl/StatsBomb event & 360 data)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/StatsBomb.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://raw.githubusercontent.com/hudl/open-data/master/data
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json, text/plain"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 5
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── statsbomb.reference ──────────────────────────────────────────────
+  - name: statsbomb_competitions
+    group: statsbomb.reference
+    capabilities: [sport.competitions_list, ref.seasons]
+    summary: "Catalogue of all 80 free competition-seasons in StatsBomb Open Data with competition_id, season_id, gender, international flag and match_available / match_available_360 timestamps — call this first to discover valid IDs."
+    base: default
+    path: /competitions.json
+    auth: default
+    response_hint: "[{competition_id:9, season_id:281, country_name:'Germany', competition_name:'1. Bundesliga', competition_gender:'male', competition_youth:false, competition_international:false, season_name:'2023/2024', match_updated, match_updated_360, match_available_360, match_available}]  — ~35 KB (80 competition-seasons). Feed `(competition_id, season_id)` to statsbomb_matches; check `match_available_360` is non-null before requesting 360 freeze frames."
+    examples:
+      - description: "All StatsBomb Open Data competitions and seasons"
+        params: {}
+
+  - name: statsbomb_matches
+    group: statsbomb.reference
+    capabilities: [sport.fixtures_by_date, sport.match_score, sport.match_detail]
+    summary: "Every match in one StatsBomb Open Data competition-season: match_id, match_date, kick_off, teams with managers, final score, stage, stadium, referee and 360 coverage status."
+    base: default
+    path: /matches/{competition_id}/{season_id}.json
+    auth: default
+    params:
+      - { name: competition_id, in: path, type: integer, required: true, description: "StatsBomb competition_id from statsbomb_competitions (e.g. 43 = FIFA World Cup, 9 = 1. Bundesliga, 11 = La Liga, 55 = UEFA Euro)." }
+      - { name: season_id, in: path, type: integer, required: true, description: "StatsBomb season_id paired with competition_id from statsbomb_competitions (e.g. 106 = 2022 FIFA World Cup, 281 = 2023/2024 1. Bundesliga)." }
+    response_hint: "[{match_id:3857276, match_date:'2022-12-01', kick_off:'15:00:00.000', competition:{competition_id, country_name, competition_name}, season:{season_id, season_name}, home_team:{home_team_id, home_team_name, home_team_gender, home_team_group, country, managers:[{id, name, nickname, dob, country}]}, away_team:{…}, home_score, away_score, match_status, match_status_360, match_week, competition_stage:{id, name}, stadium:{id, name, country}, referee:{id, name, country}}]  — ~119 KB for the 2022 FIFA World Cup (64 matches). Feed `match_id` into statsbomb_lineups, statsbomb_events and statsbomb_three_sixty."
+    examples:
+      - description: "All 64 matches of the 2022 FIFA World Cup"
+        params: {competition_id: 43, season_id: 106}
+
+  # ─── statsbomb.match ──────────────────────────────────────────────────
+  - name: statsbomb_lineups
+    group: statsbomb.match
+    capabilities: [sport.lineups]
+    summary: "Both matchday squads for one StatsBomb match: player IDs, names, jersey numbers, nationalities, disciplinary cards and timed positional stints including substitutions and tactical shifts."
+    base: default
+    path: /lineups/{match_id}.json
+    auth: default
+    params:
+      - { name: match_id, in: path, type: integer, required: true, description: "StatsBomb match_id from statsbomb_matches (e.g. 3869685 = 2022 FIFA World Cup Final, Argentina vs France)." }
+    response_hint: "[{team_id:771, team_name:'France', lineup:[{player_id:2972, player_name:'Marcus Thuram', player_nickname, jersey_number:26, country:{id, name}, cards:[{time:'86:24', card_type:'Yellow Card', reason, period:2}], positions:[{position_id:23, position:'Center Forward', from:'41:01', to:'41:20', from_period:1, to_period:1, start_reason, end_reason}]}]}]  — 2 team objects (~28 KB). Lightweight way to inspect match squads, jersey numbers, cards and substitution windows before pulling multi-megabyte events."
+    examples:
+      - description: "2022 FIFA World Cup Final lineups (Argentina vs France)"
+        params: {match_id: 3869685}
+
+  - name: statsbomb_events
+    group: statsbomb.match
+    capabilities: [stats.play_by_play, stats.shot_chart, stats.advanced_metrics]
+    summary: "Complete on-ball event stream for one StatsBomb match (passes, shots with statsbomb_xg, carries, pressures, duels and tactical formations on a 120x80 yard pitch). LARGE (~2-4 MB, ~3,000-4,500 events per match)."
+    base: default
+    path: /events/{match_id}.json
+    auth: default
+    params:
+      - { name: match_id, in: path, type: integer, required: true, description: "StatsBomb match_id from statsbomb_matches (e.g. 3869685 = 2022 FIFA World Cup Final). Returns the entire static JSON file (~2-4 MB) with no server-side filtering." }
+    response_hint: "[{id:'uuid', index:1, period:1, timestamp:'00:00:00.000', minute:0, second:0, type:{id, name:'Starting XI'|'Pass'|'Shot'|'Carry'|'Pressure'|…}, possession:1, possession_team:{id, name}, play_pattern:{id, name}, team:{id, name}, player:{id, name}, position:{id, name}, location:[x, y], duration, under_pressure, related_events:[…], tactics:{formation, lineup:[…]}, pass:{recipient, length, angle, height, end_location, outcome, …}, shot:{statsbomb_xg, end_location, outcome, technique, body_part, freeze_frame:[…], …}}]  — LARGE (~3.76 MB / 4,407 events for match 3869685). Coordinates use StatsBomb's 120x80 yard pitch attacking left-to-right ([120, 40] = center of goal). Join `id` to `event_uuid` in statsbomb_three_sixty."
+    examples:
+      - description: "2022 FIFA World Cup Final full event stream (~3.76 MB)"
+        params: {match_id: 3869685}
+
+  - name: statsbomb_three_sixty
+    group: statsbomb.match
+    capabilities: [stats.advanced_metrics]
+    summary: "StatsBomb 360 freeze-frame tracking data for one match: camera visible_area polygon and (x, y) pitch locations of every visible teammate, opponent and goalkeeper per event_uuid. VERY LARGE (~5-10 MB per match; 404s without 360 coverage)."
+    base: default
+    path: /three-sixty/{match_id}.json
+    auth: default
+    params:
+      - { name: match_id, in: path, type: integer, required: true, description: "StatsBomb match_id with 360 coverage (check `match_available_360` in statsbomb_competitions or `match_status_360` in statsbomb_matches first — e.g. 3869685 = 2022 FIFA World Cup Final). Matches without 360 data return HTTP 404; payload is ~5-10 MB." }
+    response_hint: "[{event_uuid:'f651a6c4-55e3-4e0f-a178-59414ba83d6a', visible_area:[x1, y1, x2, y2, …], freeze_frame:[{teammate:true, actor:false, keeper:false, location:[x, y]}]}]  — VERY LARGE (~9.03 MB / 3,683 frames for match 3869685). Freeze frames carry `teammate`/`actor`/`keeper` booleans and 120x80 yard `[x, y]` coordinates, NOT player IDs. Join `event_uuid` to `id` in statsbomb_events. Returns HTTP 404 for matches without 360 coverage."
+    examples:
+      - description: "2022 FIFA World Cup Final 360 freeze frames (~9.03 MB)"
+        params: {match_id: 3869685}

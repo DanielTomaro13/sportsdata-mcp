@@ -1,6 +1,6 @@
 # Smithery deployment descriptor (https://smithery.ai).
 #
-# Everything here is OPTIONAL. The server starts with the `free` preset — 41 providers
+# Everything here is OPTIONAL. The server starts with the `free` preset — 66 providers
 # that need no key, no signup and no configuration — so an empty config is a working
 # install, not a broken one. The fields below only widen what is available.
 
@@ -15,10 +15,11 @@ startCommand:
         title: "Tool groups"
         default: "free"
         description: >-
-          Which tools to expose. Presets: free (no key needed), all, racing, arb,
-          fantasy, au-books, official-stats, motorsport, esports. Also accepts provider
-          globs (espn.*), bare provider ids (nhl), literal group names, and exclusions
-          with a leading dash (all,-twitter). Comma-separated.
+          Which tools to expose. Presets: free (no key needed), all, racing, odds, arb,
+          fantasy, au-books, official-stats, analytics, backtest, soccer, us-sports,
+          rugby, tennis, cricket, golf, motorsport, esports, chess, aus. Also accepts
+          provider globs (espn.*), bare provider ids (nhl), literal group names, and
+          exclusions with a leading dash (all,-twitter). Comma-separated.
       # ─── Bring-your-own keys. Each one unlocks its provider; none are required. ───
       theOddsApiKey:
         type: string
@@ -60,6 +61,10 @@ startCommand:
         type: string
         title: "Data Golf key"
         description: "Unlocks `datagolf` — fields, live models and betting markets."
+      sportsDataHqKey:
+        type: string
+        title: "SportsDataHQ key"
+        description: "Unlocks `sportsdatahq` — schedules, standings and market lines across nine sports."
   commandFunction: |-
     (config) => ({
       command: "sportsdata-mcp",
@@ -75,5 +80,6 @@ startCommand:
         CRICKETDATA_API_KEY: config.cricketDataKey,
         PANDASCORE_TOKEN: config.pandascoreToken,
         DATAGOLF_KEY: config.dataGolfKey,
+        SPORTSDATAHQ_API_KEY: config.sportsDataHqKey,
       }).filter(([, v]) => v))
     })

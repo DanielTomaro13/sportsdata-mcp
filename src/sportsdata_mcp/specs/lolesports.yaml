@@ -1,0 +1,146 @@
+spec_version: 1
+
+# LoL Esports (esports-api.lolesports.com) — Riot Games' official League of Legends
+# Esports persisted gateway API powering lolesports.com.
+#
+# Covers every official Riot-operated league worldwide: Worlds, MSI, First Stand,
+# LEC, LCS, LCK, LPL, LTA, PCS, VCS, CBLOL, LLA and regional challengers circuits.
+#
+# AUTH: Public static frontend API key embedded in lolesports.com's web bundle,
+# sent as the `x-api-key` header. Shipped as a working literal default so the
+# provider works out of the box with no user setup (`requires_user_key: false`),
+# and overridable via the `LOLESPORTS_API_KEY` env var if Riot ever rotates it.
+#
+# CONVENTIONS & QUIRKS:
+#   * Every endpoint accepts `hl` (BCP-47 locale, default "en-US") and returns
+#     a GraphQL-gateway JSON envelope: `{"data": {...}}`.
+#   * League and tournament IDs are 18-digit numeric strings (never slugs):
+#     e.g. LEC = "98767991302996019", Worlds = "98767975604431411". Call
+#     `lolesports_leagues` first, then `lolesports_tournaments(leagueId=...)`.
+#   * `lolesports_teams` returns ~1.5 MB (every active and archived team worldwide,
+#     including `TBD` placeholder rows) unless filtered via the `id` slug param.
+#   * `lolesports_schedule` paginates with opaque base64 cursors (`pages.older` /
+#     `pages.newer`) passed back through `pageToken`.
+#   * `lolesports_live` returns `{"data": {"schedule": {"events": []}}}` when no
+#     official broadcast is currently on air — an empty list is normal, not an error.
+#
+# Live-verified 2026-12-20: getLeagues, getTournamentsForLeague, getSchedule,
+# getLive, getStandings, and getTeams all returned 200 OK.
+
+provider:
+  id: lolesports
+  display_name: "LoL Esports (esports-api.lolesports.com, official League of Legends)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/LoLEsports.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://esports-api.lolesports.com/persisted/gw
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+  auth:
+    default:
+      type: static_header
+      header: x-api-key
+      # Optional env override if Riot ever rotates the public lolesports.com key;
+      # falls back to the public default below when unset.
+      env: LOLESPORTS_API_KEY
+      value: "0TvQnueqKa5mxJntVWt0w4LpLfEkrV1Ta8rQBb9Z"
+  defaults:
+    rate_limit_rps: 4
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── lolesports.reference — leagues, tournaments, teams ───────────────
+  - name: lolesports_leagues
+    group: lolesports.reference
+    capabilities: [sport.competitions_list]
+    summary: "All official League of Legends esports leagues (Worlds, MSI, LEC, LCS, LCK, LPL and regional circuits) with leagueId, slug and region."
+    base: default
+    path: /getLeagues
+    auth: default
+    params:
+      - { name: hl, in: query, type: string, default: "en-US", description: "BCP-47 locale code for localised names (e.g. 'en-US', 'en-GB', 'ko-KR', 'zh-CN')." }
+    response_hint: "{data:{leagues:[{id, slug, name, region, image, priority, displayPriority:{position, status}}]}}  — `id` is the 18-digit string leagueId (e.g. '98767991302996019' for LEC, '98767975604431411' for Worlds) needed by lolesports_tournaments and lolesports_schedule"
+    examples:
+      - description: "All official LoL Esports leagues"
+        params: {hl: "en-US"}
+
+  - name: lolesports_tournaments
+    group: lolesports.reference
+    capabilities: [ref.seasons]
+    summary: "All tournament splits and championships belonging to one league, returning tournamentId, slug, startDate and endDate."
+    base: default
+    path: /getTournamentsForLeague
+    auth: default
+    params:
+      - { name: leagueId, in: query, type: string, required: true, description: "Numeric string league id from lolesports_leagues (e.g. '98767991302996019' for LEC, '98767975604431411' for Worlds)." }
+      - { name: hl, in: query, type: string, default: "en-US", description: "BCP-47 locale code (default 'en-US')." }
+    response_hint: "{data:{leagues:[{tournaments:[{id, slug, startDate, endDate}]}]}}  — note the single-element `leagues[]` wrapper; pass `tournaments[].id` as `tournamentId` to lolesports_standings"
+    examples:
+      - description: "All LEC tournament splits"
+        params: {leagueId: "98767991302996019", hl: "en-US"}
+
+  - name: lolesports_teams
+    group: lolesports.reference
+    capabilities: [ref.teams, ref.players]
+    summary: "Professional LoL Esports teams with rosters, codes, homeLeague and status. LARGE (~1.5 MB) unless filtered with the `id` team slug param."
+    base: default
+    path: /getTeams
+    auth: default
+    params:
+      - { name: id, in: query, type: string, description: "Optional team slug (e.g. 't1', 'g2-esports', 'fnatic', 'natus-vincere') or comma-separated slugs. Strongly recommended — omitting it downloads ~1.5 MB of active, archived and TBD teams worldwide." }
+      - { name: hl, in: query, type: string, default: "en-US", description: "BCP-47 locale code (default 'en-US')." }
+    response_hint: "{data:{teams:[{id, slug, name, code, image, alternativeImage, backgroundImage, status:'active'|'archived', homeLeague:{name, region}, players:[{id, summonerName, firstName, lastName, image, role}]}]}}  — ~1.5 MB unfiltered (includes archived & TBD placeholders); pass `id` slug to keep responses compact"
+    examples:
+      - description: "Single team and roster by slug"
+        params: {id: "t1", hl: "en-US"}
+
+  # ─── lolesports.matches — schedule, live, standings ───────────────────
+  - name: lolesports_schedule
+    group: lolesports.matches
+    capabilities: [sport.fixtures_by_date, sport.match_score]
+    summary: "Scheduled, live and completed LoL Esports matches with series scores, team records, block names and opaque pagination cursors."
+    base: default
+    path: /getSchedule
+    auth: default
+    params:
+      - { name: leagueId, in: query, type: string, description: "Optional numeric string league id from lolesports_leagues (e.g. '98767991302996019' for LEC, '98767975604431411' for Worlds). Omit for all leagues." }
+      - { name: pageToken, in: query, type: string, description: "Opaque base64 pagination cursor from `data.schedule.pages.older` or `pages.newer` to page backwards or forwards through the schedule." }
+      - { name: hl, in: query, type: string, default: "en-US", description: "BCP-47 locale code (default 'en-US')." }
+    response_hint: "{data:{schedule:{pages:{older, newer}, events:[{startTime, state:'completed'|'inProgress'|'unstarted', type:'match'|'show', blockName, league:{name, slug}, match:{id, flags, teams:[{name, code, image, result:{outcome, gameWins}, record:{wins, losses}}], strategy:{type, count}}}]}}}"
+    examples:
+      - description: "LEC schedule page"
+        params: {leagueId: "98767991302996019", hl: "en-US"}
+
+  - name: lolesports_live
+    group: lolesports.matches
+    capabilities: [sport.in_play, sport.match_score]
+    summary: "Official LoL Esports matches currently in progress worldwide, with live series state and broadcast streams (empty list between broadcasts)."
+    base: default
+    path: /getLive
+    auth: default
+    params:
+      - { name: hl, in: query, type: string, default: "en-US", description: "BCP-47 locale code (default 'en-US')." }
+    response_hint: "{data:{schedule:{events:[{id, startTime, state:'inProgress', type, blockName, league:{id, slug, name, image}, match:{id, teams:[{name, code, result:{outcome, gameWins}}], strategy:{type, count}}, streams:[…]}]}}}  — returns `events: []` cleanly when no match is live"
+    examples:
+      - description: "Currently live LoL Esports matches"
+        params: {hl: "en-US"}
+
+  - name: lolesports_standings
+    group: lolesports.matches
+    capabilities: [stats.ladder]
+    summary: "Stage-by-stage standings, group rankings and bracket matches for one LoL Esports tournament split or international event."
+    base: default
+    path: /getStandings
+    auth: default
+    params:
+      - { name: tournamentId, in: query, type: string, required: true, description: "Numeric string tournament id from lolesports_tournaments (e.g. '117682497222311222' for LEC Summer 2027)." }
+      - { name: hl, in: query, type: string, default: "en-US", description: "BCP-47 locale code (default 'en-US')." }
+    response_hint: "{data:{standings:[{stages:[{id, name, type, slug, sections:[{name, matches:[{id, state, previousMatchIds, flags, teams:[{id, slug, name, code, image, result:{outcome, gameWins}}]}], rankings:[{ordinal, teams:[{id, slug, name, code, record:{wins, losses}}]}]}]}]}]}}  — nested under `data.standings[].stages[].sections[]`"
+    examples:
+      - description: "LEC tournament standings and bracket stages"
+        params: {tournamentId: "117682497222311222", hl: "en-US"}

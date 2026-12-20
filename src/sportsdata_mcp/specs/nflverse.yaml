@@ -1,0 +1,174 @@
+spec_version: 1
+
+# nflverse — open-source NFL data ecosystem (nfldata + nflverse-data releases), CSV.
+#
+# Free, keyless, community-maintained, and the standard quantitative dataset for NFL
+# analytics and historical backtesting. Hosted across two GitHub origins:
+#   * `nfldata`  — raw.githubusercontent.com/nflverse/nfldata/master/data
+#     (teams crosswalk, complete game schedule/results/closing odds back to 1999)
+#   * `releases` — github.com/nflverse/nflverse-data/releases/download
+#     (trades, scouting combine, draft picks, seasonal rosters, injuries, depth charts;
+#     GitHub 302-redirects to objects.githubusercontent.com, followed automatically)
+#
+# WHY THIS EXISTS ALONGSIDE `espn` AND `sleeper`. ESPN gives live NFL scoreboards and
+# Sleeper gives fantasy leagues; neither carries 25+ years of NFL closing spreads,
+# totals, and moneylines (`games.csv`), nor the canonical cross-platform ID crosswalks
+# (`teams.csv` and `roster_{season}.csv` linking GSIS, ESPN, Sleeper, Yahoo, PFR, PFF,
+# Sportradar, and DraftKings).
+#
+# CSV, NOT JSON. Every endpoint sets `response_format: csv`; the engine parses the CSV
+# into row dicts keyed by the header line so the model still receives ordinary JSON.
+# Every cell arrives as a STRING — cast numeric columns before arithmetic or sorting.
+#
+# SIGN CONVENTION WARNING (`nflverse_games`): `spread_line` is POSITIVE when the HOME
+# team is favoured (`home_score - away_score` expected margin), matching `result =
+# home_score - away_score`. That is the OPPOSITE of standard sportsbook and `nfelo`
+# home-spread notation, where a home favourite is negative (e.g. -4.5).
+#
+# Probed live 2026-12-20: teams, games, trades, combine, draft_picks, roster_2025,
+# injuries_2024, depth_charts_2024 all 200 CSV. (ngs_passing 404s and is omitted.)
+
+provider:
+  id: nflverse
+  display_name: "nflverse (NFL historical data, rosters, closing lines, CSV)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/NFLverse.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    nfldata: https://raw.githubusercontent.com/nflverse/nfldata/master/data
+    releases: https://github.com/nflverse/nflverse-data/releases/download
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "text/csv, text/plain, */*"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 4
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── nflverse.reference ───────────────────────────────────────────────
+  # `nflverse_teams` is deliberately FIRST (~91 KB, zero params) so `doctor` and
+  # `coverage` probe a fast, schedule-independent file.
+  - name: nflverse_teams
+    group: nflverse.reference
+    capabilities: [ref.teams]
+    summary: "NFL team metadata and cross-provider ID crosswalk (NFL, ESPN, PFR, PFF, Football Outsiders, SBR, DraftKings) per season from 2002 onward."
+    base: nfldata
+    path: /teams.csv
+    auth: default
+    response_format: csv
+    params: []
+    response_hint: "[{season, team, nfl, nfl_team_id, espn, pfr, pff, pfflabel, fo, full, location, short_location, nickname, hyphenated, sbr, sbr_wins, sbr_name, draft_kings}]  (~800 rows, ~91 KB; one row per team-season since 2002, tracking relocations such as STL→LA, SD→LAC, OAK→LV). ALL VALUES ARE STRINGS."
+    examples:
+      - description: "All NFL teams and cross-provider ID mappings by season"
+        params: {}
+
+  - name: nflverse_combine
+    group: nflverse.reference
+    capabilities: [ref.players, stats.player_profile]
+    summary: "Historical NFL Scouting Combine measurables and athletic testing results (height, weight, 40-yard dash, bench, vertical, broad jump, cone, shuttle) since 2000."
+    base: releases
+    path: /combine/combine.csv
+    auth: default
+    response_format: csv
+    params: []
+    response_hint: "[{season, draft_year, draft_team, draft_round, draft_ovr, pfr_id, cfb_id, player_name, pos, school, ht, wt, forty, bench, vertical, broad_jump, cone, shuttle}]  (~8,968 rows, ~894 KB; from 2000 onward). `ht` is feet-inches text ('6-4'), `wt` is pounds, `forty`/`cone`/`shuttle` are seconds, `vertical`/`broad_jump` are inches. Blank strings mean untested or undrafted. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "All historical NFL Scouting Combine results"
+        params: {}
+
+  - name: nflverse_draft_picks
+    group: nflverse.reference
+    capabilities: [sport.draft, stats.player_career]
+    summary: "Historical NFL Draft picks since 1980 with college, Pro Football Reference Approximate Value (w_av/car_av/dr_av), Hall of Fame, Pro Bowl, All-Pro, and career stat totals."
+    base: releases
+    path: /draft_picks/draft_picks.csv
+    auth: default
+    response_format: csv
+    params: []
+    response_hint: "[{season, round, pick, team, gsis_id, pfr_player_id, cfb_player_id, pfr_player_name, hof, position, category, side, college, age, to, allpro, probowls, seasons_started, w_av, car_av, dr_av, games, pass_completions, pass_attempts, pass_yards, pass_tds, pass_ints, rush_atts, rush_yards, rush_tds, receptions, rec_yards, rec_tds, def_solo_tackles, def_ints, def_sacks}]  (~12,927 rows, ~1.66 MB; since 1980). `hof` is 'TRUE'/'FALSE' text. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "All NFL Draft picks and career outcomes since 1980"
+        params: {}
+
+  # ─── nflverse.rosters ─────────────────────────────────────────────────
+  # `nflverse_trades` is deliberately FIRST (~287 KB, zero params, `releases` host)
+  # so `doctor` probes the GitHub releases redirect cleanly and quickly.
+  - name: nflverse_trades
+    group: nflverse.rosters
+    capabilities: [sport.transactions]
+    summary: "NFL player and draft-pick trade ledger since 2002: trade_id, date, teams exchanging assets, conditional flag, draft-pick details, and PFR player IDs."
+    base: releases
+    path: /trades/trades.csv
+    auth: default
+    response_format: csv
+    params: []
+    response_hint: "[{trade_id, season, trade_date, gave, received, pick_season, pick_round, pick_number, conditional, pfr_id, pfr_name}]  (~4,975 rows, ~287 KB; one row per asset leg, grouped by `trade_id`). Player legs populate `pfr_id`/`pfr_name`; pick legs populate `pick_season`/`pick_round`/`pick_number`. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "Historical NFL trade ledger"
+        params: {}
+
+  - name: nflverse_injuries
+    group: nflverse.rosters
+    capabilities: [sport.injuries]
+    summary: "Weekly official NFL injury reports for one season: game designation (Out/Doubtful/Questionable), primary and secondary injury, practice participation status, and update timestamps."
+    base: releases
+    path: /injuries/injuries_{season}.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: season, in: path, type: integer, required: true, description: "Four-digit NFL season year (archive covers 2009 through 2024; 2024 is the latest complete season published in this CSV format), e.g. 2024." }
+    response_hint: "[{season, game_type, team, week, gsis_id, position, full_name, first_name, last_name, report_primary_injury, report_secondary_injury, report_status, practice_primary_injury, practice_secondary_injury, practice_status, date_modified}]  (~6,263 rows, ~817 KB for 2024). `report_status` is 'Out'|'Doubtful'|'Questionable'|''; `practice_status` records DNP/Limited/Full participation. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "2024 NFL weekly injury reports"
+        params: {season: 2024}
+
+  - name: nflverse_rosters
+    group: nflverse.rosters
+    capabilities: [ref.players]
+    summary: "League-wide NFL seasonal rosters for one season with bio, draft info, roster status, and 10+ cross-provider player IDs (GSIS, ESPN, Sleeper, Yahoo, PFR, PFF, Sportradar)."
+    base: releases
+    path: /rosters/roster_{season}.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: season, in: path, type: integer, required: true, description: "Four-digit NFL season year (1920 onward; full multi-platform ID crosswalk from 1999 onward), e.g. 2025." }
+    response_hint: "[{season, team, position, depth_chart_position, jersey_number, status, full_name, first_name, last_name, birth_date, height, weight, college, gsis_id, espn_id, sportradar_id, yahoo_id, rotowire_id, pff_id, pfr_id, fantasy_data_id, sleeper_id, years_exp, headshot_url, ngs_position, week, game_type, status_description_abbr, football_name, esb_id, gsis_it_id, smart_id, entry_year, rookie_year, draft_club, draft_number}]  (~3,140 rows, ~1.0 MB for 2025). `height` is total inches (e.g. '77' = 6'5\"), `weight` is pounds. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "2025 NFL league-wide rosters and player ID crosswalk"
+        params: {season: 2025}
+
+  - name: nflverse_depth_charts
+    group: nflverse.rosters
+    capabilities: [sport.depth_chart]
+    summary: "Weekly NFL team depth charts for one season: club_code, week, formation (Offense/Defense/Special Teams), depth_team rank (1=starter, 2=backup), position, and GSIS ID."
+    base: releases
+    path: /depth_charts/depth_charts_{season}.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: season, in: path, type: integer, required: true, description: "Four-digit NFL season year (2001 onward; 2024 is complete in the classic weekly CSV schema), e.g. 2024." }
+    response_hint: "[{season, club_code, week, game_type, depth_team, last_name, first_name, football_name, formation, gsis_id, jersey_number, position, elias_id, depth_position, full_name}]  (~37,779 rows, ~3.4 MB for 2024). Team abbreviation column is `club_code` (not `team`); `depth_team` is '1'/'2'/'3' string. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "2024 NFL weekly depth charts"
+        params: {season: 2024}
+
+  # ─── nflverse.games ───────────────────────────────────────────────────
+  - name: nflverse_games
+    group: nflverse.games
+    capabilities: [sport.match_score, stats.closing_odds]
+    summary: "Every NFL regular-season and playoff game since 1999 with final scores, closing spread/total/moneylines, rest days, weather, roof/surface, starting QBs, coaches, and referee."
+    base: nfldata
+    path: /games.csv
+    auth: default
+    response_format: csv
+    params: []
+    response_hint: "[{game_id:'1999_01_MIN_ATL', season, game_type:'REG'|'WC'|'DIV'|'CON'|'SB', week, gameday:'YYYY-MM-DD', weekday, gametime, away_team, away_score, home_team, home_score, location, result, total, overtime, old_game_id, gsis, nfl_detail_id, pfr, pff, espn, ftn, away_rest, home_rest, away_moneyline, home_moneyline, spread_line, away_spread_odds, home_spread_odds, total_line, under_odds, over_odds, div_game, roof, surface, temp, wind, away_qb_id, home_qb_id, away_qb_name, home_qb_name, away_coach, home_coach, referee, stadium_id, stadium}]  (~7,548 rows, ~2.2 MB). SIGN CONVENTION: `spread_line` is POSITIVE when the HOME team is favoured (opposite of standard sportsbook/nfelo notation); `result` = `home_score - away_score`. ALL VALUES ARE STRINGS."
+    examples:
+      - description: "Complete NFL game schedule, scores, and closing lines since 1999"
+        params: {}

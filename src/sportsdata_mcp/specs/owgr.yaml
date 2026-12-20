@@ -1,0 +1,68 @@
+spec_version: 1
+
+# Official World Golf Ranking (owgr.com) — the official men's world golf ranking
+# system published weekly at https://apiweb.owgr.com/api/owgr.
+#
+# WHY THIS EXISTS ALONGSIDE `datagolf`. Data Golf (`datagolf_rankings`) requires a paid
+# `DATAGOLF_KEY` subscription and ranks players by its proprietary skill model (with
+# OWGR rank attached as a secondary column). This provider hits OWGR's own public web
+# API directly with NO key, NO auth, and NO geo-block — giving the `free` preset an
+# authoritative weekly golf ranking with exact pointsAverage, pointsTotal, pointsWon,
+# pointsLost, divisorActual vs divisorApplied, week-over-week movement, and nested
+# player/country/region metadata.
+#
+# HONEST SURFACE AREA (probed live 2026-12-20):
+#   * GET /rankings/getRankings?pageSize=25&pageNumber=1&regionId=0&countryId=0 → 200 JSON.
+#   * /events/getEvents, /rankings/getCountries, and /rankings/getRegions all returned
+#     404 HTML pages — deliberately NOT modelled. Rather than exposing dead endpoints or
+#     fluff aliases, this spec registers one clean, honest `owgr_rankings` tool.
+#
+# QUIRKS TO KNOW:
+#   * `regionId=0` and `countryId=0` mean "no filter" (worldwide rankings). Because the
+#     country/region catalogue routes 404, discover numeric ids from `player.country.id`
+#     (e.g. 237 = United States) and `player.country.region.id` (e.g. 6 = North America)
+#     inside an unfiltered response.
+#   * `pointsLost` is returned as a NEGATIVE float (e.g. -612.97), reflecting rolling
+#     2-year point decay over the 104-week window.
+#   * OWGR enforces a minimum divisor of 40 and maximum divisor of 52 events, which is
+#     why every row carries both `divisorActual` and `divisorApplied`.
+
+provider:
+  id: owgr
+  display_name: "OWGR (Official World Golf Ranking)"
+  requires_user_key: false
+  shapes_verified: true
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/OWGR.md"
+  base_urls:
+    default: https://apiweb.owgr.com/api/owgr
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 3
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── owgr.golf — Official World Golf Ranking ──────────────────────────
+  - name: owgr_rankings
+    group: owgr.golf
+    capabilities: [sport.rankings]
+    summary: "Official World Golf Ranking (OWGR) standings — weekly rolling 2-year world golf rankings with average/total points, applied vs actual event divisors, week-over-week movement, and player/country/region metadata."
+    base: default
+    path: /rankings/getRankings
+    auth: default
+    params:
+      - { name: pageSize, in: query, type: integer, default: 100, description: "Number of ranked players returned per page (e.g. 25, 50, 100)." }
+      - { name: pageNumber, in: query, type: integer, default: 1, description: "1-based page number (page 1 starts at World No. 1)." }
+      - { name: regionId, in: query, type: integer, default: 0, description: "Numeric OWGR region filter (0 = all regions; e.g. 6 = North America — read ids from player.country.region.id in an unfiltered call)." }
+      - { name: countryId, in: query, type: integer, default: 0, description: "Numeric OWGR country filter (0 = all countries; e.g. 237 = United States — read ids from player.country.id in an unfiltered call)." }
+    response_hint: "{rankingsList:[{id, rank, isTied, lastWeekRank, endLastYearRank, pointsAverage, pointsTotal, pointsWon, pointsLost, divisorActual, divisorApplied, weekNumber, weekId, weekEndDate, player:{id, firstName, lastName, fullName, birthDate, gender, isAmateur, country:{id, name, iocCode, code2, code3, region:{id, name, code}}}}], totalNumberOfPages, totalNumberOfRankings}  — pointsLost is NEGATIVE; divisorApplied enforces the OWGR 40-min/52-max event divisor band"
+    examples:
+      - description: "Top 25 players in the Official World Golf Ranking"
+        params: { pageSize: 25, pageNumber: 1, regionId: 0, countryId: 0 }

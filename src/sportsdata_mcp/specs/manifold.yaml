@@ -1,0 +1,182 @@
+spec_version: 1
+
+# Manifold Markets (manifold.markets) — community play-money / sweepstakes prediction
+# market running on a CPMM / DPM automated market maker. One public read host serves
+# the entire unauthenticated REST surface: https://api.manifold.markets/v0.
+#
+# WHY THIS EXISTS ALONGSIDE `polymarket` AND `kalshi`. Polymarket and Kalshi price
+# high-liquidity flagship markets (elections, major-league winners, macro). Manifold
+# is the long tail: user-created binary and multiple-choice questions on niche sports
+# awards, draft picks, coaching hires, player props, and tournament futures that no
+# regulated exchange or bookmaker posts — plus zero geo-gating (unlike Polymarket) and
+# zero auth for every read endpoint.
+#
+# DOMAIN NOTE: https://api.manifold.markets/v0 replaced the legacy
+# https://manifold.markets/api/v0 host. Always target api.manifold.markets.
+#
+# KEY SHAPES TO KNOW:
+#   * List endpoints (/markets, /search-markets, /bets, /groups, /positions) return
+#     TOP-LEVEL JSON ARRAYS, not wrapped dicts.
+#   * All timestamps (createdTime, closeTime, lastBetTime, beforeTime, afterTime) are
+#     UNIX MILLISECONDS (13 digits), NOT Unix seconds.
+#   * `probability` and `pool` are present at the top level on BINARY markets only.
+#     MULTIPLE_CHOICE markets omit top-level `probability`; fetch `manifold_market` or
+#     `manifold_market_by_slug` to read per-option probabilities in `answers[]`.
+#   * Manifold has no dedicated candlesticks endpoint — `manifold_bets` carries
+#     `probBefore`, `probAfter`, and `createdTime` on every bet, serving as both the
+#     public trade tape and the tick-level price history.
+#   * Trading / order placement (POST /v0/bet, Authorization: Key ...) is deliberately
+#     OUT OF SCOPE (repo-wide no-money invariant).
+#
+# Probed live 2026-12-20: /markets, /search-markets, /market/{marketId}, /slug/{slug},
+# /market/{marketId}/positions, /bets, and /groups all returned 200 JSON.
+
+provider:
+  id: manifold
+  display_name: "Manifold Markets (api.manifold.markets, prediction markets)"
+  requires_user_key: false
+  shapes_verified: true
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/Manifold.md"
+  base_urls:
+    default: https://api.manifold.markets/v0
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 5
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── manifold.markets — discovery, search, market detail, topic groups ──
+  - name: manifold_markets
+    group: manifold.markets
+    capabilities: [prediction.markets_list]
+    summary: "Catalogue of Manifold prediction markets with current probability, liquidity and volume — filter by creator or topic group, paginate via before."
+    base: default
+    path: /markets
+    auth: default
+    params:
+      - { name: limit, in: query, type: integer, default: 20, description: "Max markets to return (1-1000; default 20 to keep responses compact)." }
+      - { name: sort, in: query, type: string, enum: [created-time, updated-time, last-bet-time, last-comment-time], description: "Field to sort by (API default 'created-time')." }
+      - { name: order, in: query, type: string, enum: [asc, desc], description: "Sort direction (API default 'desc')." }
+      - { name: before, in: query, type: string, description: "Pagination cursor: return markets created before this market id." }
+      - { name: userId, in: query, type: string, description: "Filter to markets created by this Manifold user id." }
+      - { name: groupId, in: query, type: string, description: "Filter to markets tagged with this topic/group id (from manifold_groups)." }
+    response_hint: "[{id, creatorId, creatorUsername, creatorName, createdTime, closeTime, question, slug, url, pool, probability, p, totalLiquidity, outcomeType, mechanism, volume, volume24Hours, isResolved, uniqueBettorCount}]  (top-level array; timestamps are Unix ms; probability and pool are present on BINARY markets only)"
+    examples:
+      - description: "Most recently created prediction markets"
+        params: { limit: 10 }
+
+  - name: manifold_search_markets
+    group: manifold.markets
+    capabilities: [prediction.markets_list]
+    summary: "Search and rank Manifold markets by keyword, topic slug, lifecycle state, contract type and activity metrics such as 24-hour volume or liquidity."
+    base: default
+    path: /search-markets
+    auth: default
+    params:
+      - { name: term, in: query, type: string, default: "", description: "Free-text search query (e.g. 'NBA', 'Premier League', 'NFL'); empty string browses all markets by sort and filter." }
+      - { name: sort, in: query, type: string, enum: [most-popular, newest, score, daily-score, freshness-score, 24-hour-vol, liquidity, subsidy, last-updated, close-date, start-time, resolve-date, random, bounty-amount, prob-descending, prob-ascending], description: "Ranking order (e.g. '24-hour-vol', 'liquidity', 'score', 'newest'; API default 'most-popular')." }
+      - { name: filter, in: query, type: string, enum: [all, open, closed, resolved, news, closing-90-days, closing-week, closing-month, closing-day], description: "Market lifecycle filter (API default 'all')." }
+      - { name: contractType, in: query, type: string, enum: [ALL, BINARY, MULTIPLE_CHOICE, DEPENDENT_MULTIPLE_CHOICE, INDEPENDENT_MULTIPLE_CHOICE, BOUNTY, POLL], description: "Contract outcome type filter (API default 'ALL')." }
+      - { name: topicSlug, in: query, type: string, description: "Filter to markets tagged with this topic/group slug (from manifold_groups, e.g. 'sports', 'nba')." }
+      - { name: creatorId, in: query, type: string, description: "Filter to markets created by this Manifold user id." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Max matching markets to return (1-1000)." }
+      - { name: offset, in: query, type: integer, description: "Pagination offset (0-1000)." }
+    response_hint: "[{id, creatorId, creatorUsername, creatorName, createdTime, closeTime, question, slug, url, totalLiquidity, outcomeType, mechanism, volume, volume24Hours, isResolved, uniqueBettorCount, lastUpdatedTime, lastBetTime, token, probability?}]  (top-level array; probability is only set on BINARY markets — call manifold_market for MULTIPLE_CHOICE answers)"
+    examples:
+      - description: "Active NBA markets ranked by 24-hour volume"
+        params: { term: "NBA", sort: "24-hour-vol", limit: 10 }
+
+  - name: manifold_market
+    group: manifold.markets
+    capabilities: [prediction.market_detail]
+    summary: "Full detail for one Manifold market by id — question, description, resolution rules, current probability, pool, group slugs and multiple-choice answers."
+    base: default
+    path: /market/{marketId}
+    auth: default
+    params:
+      - { name: marketId, in: path, type: string, required: true, description: "Manifold market id (short alphanumeric id from manifold_markets or manifold_search_markets, e.g. 'SLyEg9IU6Z')." }
+    response_hint: "{id, creatorId, creatorUsername, creatorName, createdTime, closeTime, question, slug, url, description, textDescription, groupSlugs:[…], pool, probability, p, totalLiquidity, outcomeType, mechanism, volume, volume24Hours, isResolved, resolution, uniqueBettorCount, answers?:[{id, text, probability, pool, volume}]}"
+    examples:
+      - description: "Full detail for one NBA MVP market"
+        params: { marketId: "SLyEg9IU6Z" }
+
+  - name: manifold_market_by_slug
+    group: manifold.markets
+    capabilities: [prediction.market_detail]
+    summary: "Full detail for one Manifold market addressed by its URL slug instead of its alphanumeric market id — identical schema to manifold_market."
+    base: default
+    path: /slug/{slug}
+    auth: default
+    params:
+      - { name: slug, in: path, type: string, required: true, description: "Market URL slug (the trailing path segment after the creator username in a manifold.markets URL, e.g. 'who-will-be-the-mvp-for-the-202627')." }
+    response_hint: "{id, creatorId, creatorUsername, creatorName, createdTime, closeTime, question, slug, url, description, textDescription, groupSlugs:[…], pool, probability, p, totalLiquidity, outcomeType, mechanism, volume, volume24Hours, isResolved, resolution, uniqueBettorCount, answers?:[…]}"
+    examples:
+      - description: "Look up an NBA MVP market by its URL slug"
+        params: { slug: "who-will-be-the-mvp-for-the-202627" }
+
+  - name: manifold_groups
+    group: manifold.markets
+    # Deliberately untagged. Manifold's own topic-tag taxonomy (groups are category
+    # labels feeding groupId/topicSlug filters, analogous to polymarket_tags, rather
+    # than structured multi-market events).
+    capabilities: []
+    summary: "Public Manifold topic groups (tags/categories) ordered newest first — supplies group ids and slugs for filtering manifold_markets and manifold_search_markets."
+    base: default
+    path: /groups
+    auth: default
+    params:
+      - { name: beforeTime, in: query, type: integer, description: "Pagination cursor: return topic groups created before this Unix timestamp in milliseconds." }
+      - { name: availableToUserId, in: query, type: string, description: "Optional Manifold user id to restrict to groups accessible by that user." }
+    response_hint: "[{id, slug, name, about, creatorId, createdTime, totalMembers, privacyStatus, importanceScore}]  (top-level array; up to 500 groups per page, ~335 KB)"
+    examples:
+      - description: "Latest public topic groups"
+        params: {}
+
+  # ─── manifold.trades — public bet tape & top holder positions ───────────
+  - name: manifold_bets
+    group: manifold.trades
+    capabilities: [prediction.trades, prediction.price_history]
+    summary: "Public bet tape (and tick-level probability history via probBefore/probAfter) across Manifold, optionally filtered to one market id, slug, user or time window."
+    base: default
+    path: /bets
+    auth: default
+    params:
+      - { name: limit, in: query, type: integer, default: 20, description: "Max bets to return (1-1000; default 20 to keep responses compact)." }
+      - { name: contractId, in: query, type: string, description: "Filter to bets placed on one market id (from manifold_markets or manifold_search_markets)." }
+      - { name: contractSlug, in: query, type: string, description: "Filter to bets placed on one market URL slug." }
+      - { name: userId, in: query, type: string, description: "Filter to bets placed by one Manifold user id." }
+      - { name: username, in: query, type: string, description: "Filter to bets placed by one Manifold username." }
+      - { name: before, in: query, type: string, description: "Pagination cursor: return bets created before this bet id." }
+      - { name: beforeTime, in: query, type: integer, description: "Upper bound on createdTime (Unix timestamp in milliseconds)." }
+      - { name: afterTime, in: query, type: integer, description: "Lower bound on createdTime (Unix timestamp in milliseconds)." }
+      - { name: order, in: query, type: string, enum: [asc, desc], description: "Sort direction by createdTime (API default 'desc')." }
+    response_hint: "[{id, contractId, userId, amount, shares, outcome, answerId, probBefore, probAfter, limitProb, isFilled, isCancelled, isApi, fees:{creatorFee, platformFee, liquidityFee}, fills:[…], betGroupId, loanAmount, visibility, createdTime, expiresAt}]  (top-level array; amount=0 with isFilled=false marks an unfilled limit order; timestamps in Unix ms)"
+    examples:
+      - description: "Most recent public bets across Manifold"
+        params: { limit: 10 }
+
+  - name: manifold_positions
+    group: manifold.trades
+    capabilities: [prediction.trades]
+    summary: "Top (and optionally bottom) holder positions on one Manifold market — shares held, mana invested, payout, profit and profit percentage per trader."
+    base: default
+    path: /market/{marketId}/positions
+    auth: default
+    params:
+      - { name: marketId, in: path, type: string, required: true, description: "Manifold market id (from manifold_markets or manifold_search_markets)." }
+      - { name: order, in: query, type: string, enum: [shares, profit], description: "Sort positions by 'shares' or 'profit' (API default 'profit')." }
+      - { name: top, in: query, type: integer, default: 20, description: "Number of top positions to return." }
+      - { name: bottom, in: query, type: integer, description: "Number of bottom (largest-loss) positions to return." }
+      - { name: userId, in: query, type: string, description: "Restrict to one specific user's position in this market." }
+    response_hint: "[{userId, contractId, answerId, hasShares, hasYesShares, hasNoShares, totalShares:{YES, NO}, maxSharesOutcome, invested, totalAmountInvested, totalAmountSold, totalSpent:{YES, NO}, payout, profit, profitPercent, loan, marginLoan, lastProb, lastBetTime}]  (top-level array)"
+    examples:
+      - description: "Top 10 holder positions on an NBA MVP market"
+        params: { marketId: "SLyEg9IU6Z", top: 10 }

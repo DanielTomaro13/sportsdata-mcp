@@ -1,0 +1,92 @@
+spec_version: 1
+
+# BartTorvik T-Rank (barttorvik.com) — NCAA Division I men's basketball advanced
+# efficiency ratings, Dean Oliver Four Factors, and NCAA Tournament team-sheet
+# resume rankings. Free, keyless, published as static per-season CSVs and a live
+# team-sheets JSON snapshot.
+#
+# WHY THIS EXISTS ALONGSIDE `ncaa` AND `espn`. ESPN and `ncaa` tell you scores,
+# conference standings, and AP/Coaches polls. BartTorvik supplies the tempo-free
+# analytics layer that bettors and bracketologists actually model from: opponent-
+# adjusted offensive and defensive efficiency (AdjOE / AdjDE), Barthag (power
+# rating = win probability vs an average D-I team on a neutral court), Wins Above
+# Bubble (WAB), adjusted tempo, Four Factors + shooting splits back to 2008, and
+# NCAA Selection Committee team-sheet composite ranks (NET, resume, quality).
+#
+# HEADERS MATTER. Static CSV/JSON files sit behind Cloudflare; shipping a standard
+# Chrome User-Agent avoids edge challenges. `getadvstats.php` (player-level stats)
+# is intentionally NOT modelled because it serves HTTP 405 HTML Human Verification.
+#
+# YEAR CONVENTION. `year` is the season ENDING year (`2025` = 2024-25 season,
+# `2026` = 2025-26 season), available from 2008 onward. Earlier or nonexistent
+# years 302-redirect to `/` instead of returning 404.
+#
+# Probed live 2026-12-20 and 2026-12-21: 2025/2026 team_results CSV (214 KB),
+# 2025/2026 fffinal CSV (78 KB), and teamsheets.json (74 KB) all 200.
+
+provider:
+  id: barttorvik
+  display_name: "BartTorvik T-Rank (NCAA D-I men's basketball analytics, CSV & JSON)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/BartTorvik.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://barttorvik.com
+  default_headers:
+    User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    Accept: "text/csv, application/json, */*"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 2
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── barttorvik.ncaab ────────────────────────────────────────────────
+  - name: barttorvik_four_factors
+    group: barttorvik.ncaab
+    capabilities: [stats.advanced_metrics, stats.team_season]
+    summary: "All ~365 NCAA D-I men's basketball teams' season Four Factors (eFG%, FTR, OR%/DR%, TO%) and 2P/3P/FT/assist shooting splits, offensive and defensive."
+    base: default
+    path: /{year}_fffinal.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: year, in: path, type: integer, required: true, description: "Season ending year (e.g. 2025 for the 2024-25 season, 2026 for 2025-26). Historical files exist from 2008 onward; invalid years 302-redirect to the homepage." }
+    response_hint: "[{TeamName, 'eFG%', 'eFG% Def', FTR, 'FTR Def', 'OR%', 'DR%', 'TO%', 'TO% Def.', '3P%', '3pD%', '2p%', '2p%D', 'ft%', 'ft%D', '3P rate', '3P rate D', arate, arateD, Rk, rk}]  (~364-365 rows; ~78 KB CSV parsed to JSON). ALL VALUES ARE STRINGS — cast before arithmetic. Quirks: upstream repeats `Rk`/`rk` headers after every stat, so DictReader keeps only the last `Rk` (`TO% Def.` rank) and last `rk` (`arateD` rank), and 4 unheaded trailing columns land under key null (`None`)."
+    examples:
+      - description: "2024-25 NCAA D-I Four Factors and shooting splits"
+        params: {year: 2025}
+
+  - name: barttorvik_team_results
+    group: barttorvik.ncaab
+    capabilities: [stats.advanced_metrics, stats.team_season, stats.model_predictions, sport.rankings]
+    summary: "Complete NCAA D-I T-Rank season table (~365 teams): adjusted offensive/defensive efficiency (AdjOE/AdjDE), Barthag power rating, WAB, SOS, tempo, and projected wins/losses."
+    base: default
+    path: /{year}_team_results.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: year, in: path, type: integer, required: true, description: "Season ending year (e.g. 2025 for the 2024-25 season, 2026 for 2025-26). Historical files exist from 2008 onward; invalid years 302-redirect to the homepage." }
+    response_hint: "[{rank, team, conf, record, adjoe, 'oe Rank', adjde, 'de Rank', barthag, 'proj. W', 'Proj. L', 'Pro Con W', 'Pro Con L', 'Con Rec.', sos, ncsos, consos, 'Proj. SOS', 'Proj. Noncon SOS', 'Proj. Con SOS', 'elite SOS', 'elite noncon SOS', 'Opp OE', 'Opp DE', 'Con Adj OE', 'Con Adj DE', 'Qual O', 'Qual D', 'Qual Barthag', 'Qual Games', FUN, 'Conf Win%', WAB, 'WAB Rk', 'Fun Rk', adjt, …}]  (~364-365 rows; ~214 KB CSV parsed to JSON). ALL VALUES ARE STRINGS — cast before arithmetic. `rank` appears twice in the raw header (overall T-Rank and Barthag rank, identical values)."
+    examples:
+      - description: "2024-25 NCAA D-I T-Rank ratings, efficiency, WAB and SOS"
+        params: {year: 2025}
+
+  - name: barttorvik_teamsheets
+    group: barttorvik.ncaab
+    capabilities: [sport.rankings, stats.advanced_metrics]
+    summary: "Current-season NCAA Tournament team-sheet ranking matrix for all ~365 D-I teams: NET, resume composite ranks (KPI/SOR/WAB), and predictive quality composite ranks (BPI/KP/T-Rank)."
+    base: default
+    path: /teamsheets.json
+    auth: default
+    response_format: json
+    params: []
+    response_hint: "[rows_list, rows_by_team_dict]  (2-element JSON array; ~74 KB). Element [0] is a list of ~365 10-element positional arrays and element [1] is a dict mapping each team name to the exact same 10-element array: [team_name, net_rank, resume_rank_1, resume_rank_2, resume_avg, quality_rank_1, quality_rank_2, quality_rank_3, quality_avg, resume_rank_3], where [4] = mean([2],[3],[9]) (resume avg) and [8] = mean([5],[6],[7]) (quality/predictive avg). Lower numbers are better ranks."
+    examples:
+      - description: "Current-season NCAA Tournament team sheets"
+        params: {}

@@ -258,35 +258,63 @@ PRESETS: dict[str, list[str]] = {
     "all": ["*"],
     # The pitch: cross-book price disagreement on AU markets.
     "au-books": ["sportsbet", "tab", "betr", "pointsbet", "unibet", "entain", "dabble", "betfair"],
-    # Books + exchange + prediction markets — everything you'd need to price a market.
+    # Books + exchanges + prediction markets — everything you'd need to price a market.
     "odds": [
         "sportsbet", "tab", "betr", "pointsbet", "unibet", "entain", "dabble",
-        "betfair", "pinnacle", "fanduel", "kalshi", "polymarket", "theoddsapi",
+        "betfair", "pinnacle", "fanduel", "kalshi", "polymarket", "manifold",
+        "matchbook", "smarkets", "sxbet", "actionnetwork", "puntersedge",
+        "parlayapi", "theoddsapi", "oddsapiio", "sportsgameodds", "sportsdatahq",
+        "datagolf.betting",
     ],
     # Thoroughbred / greyhound / harness across every book that prices it, plus form.
     "racing": [
         "sportsbet.racing", "tab.racing", "betr.racing", "pointsbet.racing",
         "unibet.racing", "fanduel.racing", "entain.*", "racingandsports", "betfair",
+        "puntersedge.racing", "puntersedge.demo",
     ],
-    # Exchange + prediction markets: the de-vigged "sharp" side of an arb comparison.
-    "arb": ["betfair", "pinnacle", "kalshi", "polymarket"],
-    "fantasy": ["espnfantasy", "supercoach", "sleeper"],
+    # Exchanges + sharp books + prediction markets: the de-vigged "sharp" side of an arb comparison.
+    "arb": ["betfair", "matchbook", "smarkets", "sxbet", "pinnacle", "kalshi", "polymarket", "manifold"],
+    "fantasy": ["espnfantasy", "supercoach", "sleeper", "fpl", "myfantasyleague", "yahoo", "fantasycalc"],
     "chess": ["lichess", "chesscom"],
-    "esports": ["opendota", "pandascore"],
-    # Historical closing odds — the backtesting half of the odds story.
-    "backtest": ["footballdatauk", "cfbd"],
+    "esports": ["opendota", "lolesports", "pandascore"],
+    # Historical closing odds & match archives — the backtesting half of the odds story.
+    "backtest": [
+        "footballdatauk", "nflverse", "nfelo", "tennismylife", "cfbd",
+        "datagolf.historical", "parlayapi", "jolpicaf1",
+    ],
     # Official league / governing-body feeds only — no bookmakers.
     "official-stats": [
-        "afl.public.*", "nrl", "nba", "nbl", "mlb", "premierleague", "laliga",
-        "seriea", "wta", "cricketaustralia", "openf1", "espn", "nhl", "jolpicaf1",
-        "squiggle", "openligadb", "euroleague", "ncaa", "motogp", "formulae",
-        "nascar",
+        "afl.public.*", "nrl", "nba", "nbl", "mlb", "baseballsavant", "premierleague",
+        "laliga", "seriea", "uefa", "openligadb", "euroleague", "wta", "owgr",
+        "worldrugby", "cricketaustralia", "openf1", "espn", "nhl", "pwhl", "jolpicaf1",
+        "squiggle", "ncaa", "motogp", "formulae", "nascar", "openwec", "ufc",
     ],
-    # Live telemetry (openf1, 2023→) plus the historical record (jolpicaf1, 1950→):
-    # neither answers the other's questions, so the preset carries both.
-    "motorsport": ["openf1", "jolpicaf1", "motogp", "formulae", "nascar"],
+    # Live telemetry (openf1, 2023→) plus historical record (jolpicaf1, 1950→) & endurance (openwec).
+    "motorsport": ["openf1", "jolpicaf1", "motogp", "formulae", "nascar", "openwec"],
     "aus": ["afl.public.*", "nrl", "nbl", "supercoach", "cricketaustralia",
             "racingandsports", "squiggle"],
+    "soccer": [
+        "premierleague", "laliga", "seriea", "openligadb", "uefa",
+        "americansocceranalysis", "statsbomb", "fpl", "footballdatauk",
+        "footballdataorg", "sportmonks", "apisports.football",
+        "isportsapi.football", "balldontlie.epl", "sportsdatahq.soccer",
+    ],
+    "us-sports": [
+        "mlb", "baseballsavant", "nba", "nhl", "moneypuck", "pwhl", "nflverse",
+        "nfelo", "ncaa", "barttorvik", "espn", "cfbd", "balldontlie",
+        "mysportsfeeds", "sportsdataio", "apisports.nfl", "apisports.basketball",
+        "apisports.baseball", "apisports.hockey", "firecrawl_alexandria.sports",
+    ],
+    "rugby": ["worldrugby", "nrl", "apisports.rugby"],
+    "tennis": ["wta", "tennismylife", "apitennis", "sportsdatahq.tennis"],
+    "cricket": ["cricketaustralia", "cricketdata", "entitysport", "sportsdatahq.cricket"],
+    "golf": ["owgr", "datagolf", "golfcourseapi", "sportsdatahq.golf"],
+    "analytics": [
+        "squiggle", "baseballsavant", "moneypuck", "nflverse", "nfelo",
+        "americansocceranalysis", "statsbomb", "barttorvik", "tennismylife",
+        "datagolf", "cfbd", "openf1", "nba.stats", "mlb.stats",
+        "firecrawl_alexandria.sports",
+    ],
 }
 
 
@@ -402,5 +430,5 @@ def all_groups(specs: list[Spec]) -> dict[str, dict]:
             )
             entry["tools"] += 1
             if not entry["description"]:
-                entry["description"] = tool.summary[:120]
+                entry["description"] = (tool.summary.strip().splitlines()[0] if tool.summary else "")[:120]
     return out

@@ -1,0 +1,112 @@
+spec_version: 1
+
+# Action Network (actionnetwork.com) — US & international sportsbook odds aggregator
+# plus public betting consensus splits (ticket % and money % per side).
+#
+# Public, keyless web API (api.actionnetwork.com/web) — the same JSON feed that
+# actionnetwork.com's live odds and public-betting pages read. Requires standard
+# browser-like Origin / Referer / User-Agent headers; no API key, no signup, no
+# geo-block observed.
+#
+# WHY THIS IS HERE ALONGSIDE OTHER ODDS PROVIDERS:
+#   * Multi-book US lines (DraftKings, FanDuel, BetMGM, Caesars, bet365) PLUS Consensus
+#     (bookId=15) and Open (bookId=30) in a single keyless call — filling the US
+#     sportsbook gap without needing a paid The Odds API key.
+#   * Public betting ticket % and money % splits (`/v2/scoreboard/publicbetting/{league}`),
+#     letting models spot reverse line movement and sharp-vs-public divergence directly
+#     against open/consensus/bookmaker prices.
+#
+# KEY CONVENTIONS:
+#   * Bookmakers are addressed by numeric `bookIds` (15=Consensus, 30=Open, 68=DraftKings,
+#     69=FanDuel, 75=BetMGM, 79=bet365, 123=Caesars). Call `actionnetwork_books` for the
+#     complete ~464-book catalogue (including state-specific variants).
+#   * Odds are AMERICAN format (-110, +145) nested under each game's `markets` map,
+#     keyed by book id string and period (e.g. `markets["15"].event`).
+#   * Top-level shape difference for soccer: `league="soccer"` replaces the top-level
+#     `league` object with `schedule_info` (keeping `games`, `market_rules`,
+#     `content_live_count`).
+#   * Date filtering uses compact `YYYYMMDD` (e.g. `20250209`) for daily leagues
+#     (nba, nhl, mlb, ncaab, wnba, soccer); weekly football leagues (nfl, ncaaf) use
+#     `week` + `season` instead.
+#   * `/v1/futures/{league}` returns HTTP 404 and is deliberately not modelled.
+#
+# Probed live 2026-12-20: /v1/books (464 books), /v2/scoreboard/{nba,nfl,nhl,ncaab,soccer},
+# and /v2/scoreboard/publicbetting/nba all returned 200 with verified JSON shapes.
+
+provider:
+  id: actionnetwork
+  display_name: "Action Network (multi-book US odds + public betting splits)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/ActionNetwork.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://api.actionnetwork.com/web
+  default_headers:
+    User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    Origin: "https://www.actionnetwork.com"
+    Referer: "https://www.actionnetwork.com/"
+    Accept: "application/json, text/plain, */*"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 3
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── actionnetwork.odds — books lookup, multi-book odds, public splits ─
+  - name: actionnetwork_books
+    group: actionnetwork.odds
+    # Deliberately untagged. A decoder for Action Network's own numeric bookIds (used in
+    # the bookIds filter of scoreboard/publicbetting). Another provider's reference list
+    # does not map these ids, so a shared capability tag would offer false alternatives.
+    capabilities: []
+    summary: "Complete sportsbook id lookup table (~464 books including Consensus=15, Open=30, DraftKings=68, FanDuel=69, BetMGM=75, bet365=79, Caesars=123)."
+    base: default
+    path: /v1/books
+    auth: default
+    response_hint: "{books:[{id, display_name, abbr, source_name, parent_name, book_parent_id, affiliate_id, odds_display, meta:{states, is_legal, is_preferred, website}}]}  (~464 books; pass numeric ids into bookIds on scoreboard/public_betting)"
+    examples:
+      - description: "All sportsbook ids and metadata"
+        params: {}
+
+  - name: actionnetwork_scoreboard
+    group: actionnetwork.odds
+    capabilities: [sport.event_markets, sport.prices, sport.match_score, sport.fixtures_by_date]
+    summary: "League scoreboard with live/scheduled scores and multi-book American odds (spreads, totals, moneylines) across selected sportsbooks."
+    base: default
+    path: /v2/scoreboard/{league}
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [nfl, nba, mlb, nhl, ncaaf, ncaab, wnba, soccer, ufc, golf], description: "League slug: nfl, nba, mlb, nhl, ncaaf, ncaab, wnba, soccer, ufc, or golf." }
+      - { name: bookIds, in: query, type: string, default: "15,30,68,69,75,123,79", description: "Comma-separated sportsbook ids from actionnetwork_books (defaults to 15=Consensus, 30=Open, 68=DraftKings, 69=FanDuel, 75=BetMGM, 123=Caesars, 79=bet365)." }
+      - { name: periods, in: query, type: string, default: "event", description: "Comma-separated market periods to return (default 'event' for full-game lines; e.g. 'event,firsthalf,firstquarter')." }
+      - { name: date, in: query, type: string, description: "Optional slate date in compact YYYYMMDD format (e.g. '20250209') for daily leagues (nba, nhl, mlb, ncaab, wnba, soccer). Omit for the current slate." }
+      - { name: week, in: query, type: integer, description: "Optional week number for weekly football leagues (nfl, ncaaf), paired with season." }
+      - { name: season, in: query, type: integer, description: "Optional season year (e.g. 2025) for weekly football leagues (nfl, ncaaf)." }
+    response_hint: "{league:{id, sport, name, description, current_season, current_season_type}, games:[{id, league_id, status, real_status, status_display, start_time, away_team_id, home_team_id, winning_team_id, league_name, season, week, away_rotation_number, home_rotation_number, teams:[{id, full_name, abbr, …}], markets:{'<bookId>':{event:{spread:[…], moneyline:[…], total:[…]}}}}], market_rules, content_live_count}  — NOTE: for league='soccer', the top-level 'league' key is replaced by 'schedule_info'; odds are American format"
+    examples:
+      - description: "Current NBA scoreboard with major US books, consensus, and open"
+        params: { league: nba, bookIds: "15,30,68,69,75,123,79", periods: event }
+
+  - name: actionnetwork_public_betting
+    group: actionnetwork.odds
+    capabilities: [sport.event_markets, sport.prices]
+    summary: "Public betting consensus splits (ticket % and money % on spreads, totals, and moneylines) alongside game odds for one league."
+    base: default
+    path: /v2/scoreboard/publicbetting/{league}
+    auth: default
+    params:
+      - { name: league, in: path, type: string, required: true, enum: [nfl, nba, mlb, nhl, ncaaf, ncaab, wnba, soccer, ufc, golf], description: "League slug: nfl, nba, mlb, nhl, ncaaf, ncaab, wnba, soccer, ufc, or golf." }
+      - { name: bookIds, in: query, type: string, default: "15", description: "Comma-separated sportsbook ids (default '15' for Action Network Consensus, where public ticket % and money % splits are published)." }
+      - { name: periods, in: query, type: string, default: "event", description: "Comma-separated market periods to return (default 'event' for full-game lines)." }
+      - { name: date, in: query, type: string, description: "Optional slate date in compact YYYYMMDD format (e.g. '20250209') for daily leagues. Omit for the current slate." }
+      - { name: week, in: query, type: integer, description: "Optional week number for weekly football leagues (nfl, ncaaf), paired with season." }
+      - { name: season, in: query, type: integer, description: "Optional season year (e.g. 2025) for weekly football leagues (nfl, ncaaf)." }
+    response_hint: "{league:{id, sport, name, description, current_season}, games:[{id, status, start_time, away_team_id, home_team_id, teams:[…], num_bets, markets:{'15':{event:{spread:[{…, bet_info:{tickets:{percent}, money:{percent}}}], moneyline:[…], total:[…]}}}}], market_rules, content_live_count}  — for league='soccer', 'league' is replaced by 'schedule_info'"
+    examples:
+      - description: "Current NBA public betting ticket and money splits"
+        params: { league: nba, bookIds: "15", periods: event }

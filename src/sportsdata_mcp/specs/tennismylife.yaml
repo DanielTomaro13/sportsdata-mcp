@@ -1,0 +1,90 @@
+spec_version: 1
+
+# TennisMyLife (TML-Database) — open-source ATP Tour match-by-match statistics
+# and biographical player database hosted on GitHub (Tennismylife/TML-Database).
+#
+# Free, keyless, no rate-limit gate, no geo-block. Actively maintained community
+# dataset continuing the Open Era ATP match record (1968 to present) with full
+# serve/return box-score statistics (aces, double faults, first-serve %, break
+# points saved/faced) plus an ongoing-tournaments feed and full ATP player
+# biographical catalogue.
+#
+# WHY THIS EXISTS ALONGSIDE `wta` AND `apitennis`:
+#   * `wta` covers the Women's Tennis Association only (keyless official API).
+#   * `apitennis` requires a paid user API key (`API_TENNIS_KEY`).
+#   * `tennismylife` fills the keyless men's ATP gap with decades of historical
+#     match-level serve/return statistics back to 1968 plus ongoing ATP results.
+#
+# CSV, NOT JSON. All three endpoints declare `response_format: csv`: the engine
+# strips any UTF-8 BOM, drops trailing blank lines, and parses each file into a
+# JSON array of row objects keyed by header name. Every value arrives as a STRING
+# — cast before sorting or doing arithmetic.
+#
+# Probed live 2026-12-20: ongoing_tourneys.csv (~18 KB, 81 lines), 2025.csv
+# (~620 KB, 2,945 lines), and ATP_Database.csv (~621 KB, 7,644 lines) all 200.
+
+provider:
+  id: tennismylife
+  display_name: "TennisMyLife (ATP match stats, CSV)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/TennisMyLife.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://raw.githubusercontent.com/Tennismylife/TML-Database/master
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "text/csv, text/plain, */*"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 3
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── tennismylife.tennis ──────────────────────────────────────────────
+  # `tennismylife_ongoing` is listed first so `doctor` and `coverage` probe a
+  # fast (~18 KB) text/plain CSV endpoint with zero required parameters.
+  - name: tennismylife_ongoing
+    group: tennismylife.tennis
+    capabilities: [sport.match_score, sport.match_boxscore, stats.player_match]
+    summary: "Ongoing ATP tournament match results and serve/return box-score statistics (CSV parsed to JSON rows) — aces, double faults, first-serve %, break points saved/faced, rankings and set scores."
+    base: default
+    path: /ongoing_tourneys.csv
+    auth: default
+    response_format: csv
+    response_hint: "[{tourney_id, tourney_name, surface, draw_size, tourney_level, indoor:'O'|'I', tourney_date:'YYYYMMDD', match_num, winner_id, winner_seed, winner_entry, winner_name, winner_hand, winner_ht, winner_ioc, winner_age, winner_rank, winner_rank_points, loser_id, loser_seed, loser_entry, loser_name, loser_hand, loser_ht, loser_ioc, loser_age, loser_rank, loser_rank_points, score, best_of, round, minutes, w_ace, w_df, w_svpt, w_1stIn, w_1stWon, w_2ndWon, w_SvGms, w_bpSaved, w_bpFaced, l_ace, l_df, l_svpt, l_1stIn, l_1stWon, l_2ndWon, l_SvGms, l_bpSaved, l_bpFaced}]  (~18 KB; ALL VALUES ARE STRINGS — cast before arithmetic; tourney_date is compact YYYYMMDD)."
+    examples:
+      - description: "Current ongoing ATP tournament match results and serve stats"
+        params: {}
+
+  - name: tennismylife_season_matches
+    group: tennismylife.tennis
+    capabilities: [sport.match_score, sport.match_boxscore, stats.player_match, stats.player_game_log]
+    summary: "Full ATP Tour season match-by-match results and serve/return statistics for any Open Era year back to 1968 (~2,900 matches/year, CSV parsed to JSON rows)."
+    base: default
+    path: /{year}.csv
+    auth: default
+    response_format: csv
+    params:
+      - { name: year, in: path, type: integer, required: true, description: "Four-digit ATP season year from 1968 onward (e.g. 2025 for the completed 2025 season, ~2,944 matches)." }
+    response_hint: "[{tourney_id, tourney_name, surface, draw_size, tourney_level, indoor:'O'|'I', tourney_date:'YYYYMMDD', match_num, winner_id, winner_seed, winner_entry, winner_name, winner_hand, winner_ht, winner_ioc, winner_age, winner_rank, winner_rank_points, loser_id, loser_seed, loser_entry, loser_name, loser_hand, loser_ht, loser_ioc, loser_age, loser_rank, loser_rank_points, score, best_of, round, minutes, w_ace, w_df, w_svpt, w_1stIn, w_1stWon, w_2ndWon, w_SvGms, w_bpSaved, w_bpFaced, l_ace, l_df, l_svpt, l_1stIn, l_1stWon, l_2ndWon, l_SvGms, l_bpSaved, l_bpFaced}]  (~620 KB / ~2,944 rows for 2025; ALL VALUES ARE STRINGS — cast before arithmetic; serve stats are blank for pre-1991 seasons)."
+    examples:
+      - description: "Completed 2025 ATP Tour season match-by-match stats"
+        params: { year: 2025 }
+
+  - name: tennismylife_players
+    group: tennismylife.tennis
+    capabilities: [ref.players, stats.player_profile]
+    summary: "Complete ATP player biographical catalogue (~7,643 players, CSV parsed to JSON rows) — ATP player id, full name, birthdate, height, weight, turned-pro year, birthplace, coaches, hand, backhand and IOC country code."
+    base: default
+    path: /ATP_Database.csv
+    auth: default
+    response_format: csv
+    response_hint: "[{id, player, atpname, birthdate:'YYYYMMDD', weight, height, turnedpro, birthplace, coaches, hand:'R'|'L'|'', backhand, ioc}]  (~621 KB / ~7,643 rows; ALL VALUES ARE STRINGS; join `id` against `winner_id`/`loser_id` in match CSVs; birthdate is compact YYYYMMDD)."
+    examples:
+      - description: "Full ATP biographical player catalogue"
+        params: {}

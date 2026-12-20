@@ -1,0 +1,169 @@
+spec_version: 1
+
+# OpenWEC (api.openwec.com) — public endurance motorsport timing, classification,
+# strategy and race-control API built from Al Kamel Systems timing feeds.
+#
+# Covers five major endurance racing championships with no API key required on the
+# public endpoints below:
+#   * WEC  — FIA World Endurance Championship (back to 2012, incl. 24 Hours of Le Mans)
+#   * IMSA — IMSA WeatherTech SportsCar Championship
+#   * ELMS — European Le Mans Series
+#   * ALMS — Asian Le Mans Series
+#   * LMC  — Michelin Le Mans Cup
+#
+# HIERARCHICAL NAVIGATION:
+#   openwec_series
+#     └─ openwec_seasons(series_key)
+#          └─ openwec_events(series_key, year)
+#               └─ openwec_sessions(series_key, year, event_id)
+#                    ├─ openwec_session_results(session_id)
+#                    ├─ openwec_session_stints(session_id)
+#                    ├─ openwec_session_gaps(session_id)
+#                    └─ openwec_session_race_control(session_id)
+#
+# QUIRKS PINNED BY LIVE PROBING (2026-12-20):
+#   * Every endpoint returns a TOP-LEVEL JSON ARRAY `[...]` (no wrapper object).
+#   * Listing sessions requires the full hierarchical path
+#     `/series/{series_key}/seasons/{year}/events/{event_id}/sessions` — the flat
+#     `/events/{event_id}/sessions` path returns HTTP 404.
+#   * Driver search uses `?name=` (required) — passing `?q=` returns HTTP 422.
+#   * DELIBERATELY EXCLUDED: `/pace` (returns HTTP 401 without an API key) and
+#     `/season/stats` (timed out during live verification).
+
+provider:
+  id: openwec
+  display_name: "OpenWEC (Endurance Motorsport — WEC, IMSA, ELMS, ALMS, LMC)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/OpenWEC.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://api.openwec.com/api/v1
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 3
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── openwec.racing — series, calendar, sessions, analytics, drivers ──
+  - name: openwec_series
+    group: openwec.racing
+    capabilities: [sport.competitions_list]
+    summary: "All endurance racing championships covered by OpenWEC (WEC, IMSA, ELMS, ALMS, LMC) with series key and display name — start here."
+    base: default
+    path: /series
+    auth: default
+    response_hint: "[{id, key, name}]  (top-level array of 5 series: WEC, IMSA, ELMS, ALMS, LMC — pass `key` as `series_key` to openwec_seasons and openwec_events)"
+    examples:
+      - description: "All endurance racing series"
+        params: {}
+
+  - name: openwec_seasons
+    group: openwec.racing
+    capabilities: [ref.seasons]
+    summary: "All historical and current seasons available for an endurance racing series, returning season year, raw_id and label."
+    base: default
+    path: /series/{series_key}/seasons
+    auth: default
+    params:
+      - { name: series_key, in: path, type: string, required: true, description: "Uppercase series key from openwec_series: 'WEC', 'IMSA', 'ELMS', 'ALMS', or 'LMC'." }
+    response_hint: "[{id, raw_id, year, label}]  (top-level array, e.g. {id:1, raw_id:'02_2012', year:2012, label:'2012'} — pass `year` to openwec_events)"
+    examples:
+      - description: "All FIA WEC seasons"
+        params: {series_key: "WEC"}
+
+  - name: openwec_events
+    group: openwec.racing
+    capabilities: [sport.fixtures_by_date]
+    summary: "Race calendar (rounds/events) for one endurance series season, returning round number, event name, raw_id and integer `event_id`."
+    base: default
+    path: /series/{series_key}/seasons/{year}/events
+    auth: default
+    params:
+      - { name: series_key, in: path, type: string, required: true, description: "Uppercase series key from openwec_series (e.g. 'WEC', 'IMSA', 'ELMS')." }
+      - { name: year, in: path, type: integer, required: true, description: "Four-digit season year from openwec_seasons (e.g. 2025)." }
+    response_hint: "[{id, raw_id, name, round}]  (top-level array, e.g. {id:102, raw_id:'01_LOSAIL', name:'LOSAIL', round:1} — pass `id` as `event_id` to openwec_sessions)"
+    examples:
+      - description: "2025 FIA WEC events"
+        params: {series_key: "WEC", year: 2025}
+
+  - name: openwec_sessions
+    group: openwec.racing
+    capabilities: [ref.rounds]
+    summary: "All practice, qualifying, hyperpole and race sessions for one endurance race weekend, returning the `session_id` needed by results and strategy tools."
+    base: default
+    path: /series/{series_key}/seasons/{year}/events/{event_id}/sessions
+    auth: default
+    params:
+      - { name: series_key, in: path, type: string, required: true, description: "Uppercase series key from openwec_series (e.g. 'WEC')." }
+      - { name: year, in: path, type: integer, required: true, description: "Four-digit season year (e.g. 2025)." }
+      - { name: event_id, in: path, type: integer, required: true, description: "Integer event id from openwec_events (e.g. 102 for 2025 WEC Round 1 Losail). Full series/season/event path is required — flat /events/{id}/sessions 404s." }
+    response_hint: "[{id, raw_id, name, session_type, session_at, ...}]  (top-level array — pass `id` as `session_id` to openwec_session_results, openwec_session_stints, openwec_session_gaps and openwec_session_race_control)"
+    examples:
+      - description: "Sessions for 2025 WEC Round 1 (Losail)"
+        params: {series_key: "WEC", year: 2025, event_id: 102}
+
+  - name: openwec_session_results
+    group: openwec.racing
+    capabilities: [sport.match_detail, stats.player_match]
+    summary: "Official classification for one endurance racing session — finishing position, car number, car class, vehicle, team, tyre supplier, laps, total time and best lap."
+    base: default
+    path: /sessions/{session_id}/results
+    auth: default
+    params:
+      - { name: session_id, in: path, type: integer, required: true, description: "Integer session id from openwec_sessions." }
+    response_hint: "[{position, car_number, car_class, vehicle, team, tyre_supplier, laps, total_time, best_lap_time, ...}]  (top-level array, one row per entered car across all classes)"
+
+  - name: openwec_session_stints
+    group: openwec.racing
+    capabilities: [stats.advanced_metrics]
+    summary: "Pit-stop and stint breakdown for an endurance race session — car number, class, team, stint number, start lap and end lap."
+    base: default
+    path: /sessions/{session_id}/stints
+    auth: default
+    params:
+      - { name: session_id, in: path, type: integer, required: true, description: "Integer session id from openwec_sessions." }
+    response_hint: "[{car_number, car_class, team, stint_number, start_lap, end_lap, ...}]  (top-level array — models pit-stop cycles and stint lengths per car)"
+
+  - name: openwec_session_gaps
+    group: openwec.racing
+    capabilities: [stats.advanced_metrics]
+    summary: "Lap-by-lap timing and cumulative elapsed time per car in seconds across an endurance session (`lap_time_s`, `cumulative_s`)."
+    base: default
+    path: /sessions/{session_id}/gaps
+    auth: default
+    params:
+      - { name: session_id, in: path, type: integer, required: true, description: "Integer session id from openwec_sessions." }
+    response_hint: "[{lap_number, car_number, car_class, lap_time_s, cumulative_s}]  (top-level array — lap_time_s and cumulative_s are floats in seconds; 6h–24h races return large lap tables)"
+
+  - name: openwec_session_race_control
+    group: openwec.racing
+    capabilities: [sport.commentary, stats.play_by_play]
+    summary: "Race-control flag and neutralisation periods for a session — Safety Car, Full Course Yellow (FCY) and flag spans with start lap, end lap and duration."
+    base: default
+    path: /sessions/{session_id}/race-control
+    auth: default
+    params:
+      - { name: session_id, in: path, type: integer, required: true, description: "Integer session id from openwec_sessions." }
+    response_hint: "[{flag, label, start_lap, end_lap, duration_laps}]  (top-level array — captures SC, FCY, Slow Zone and flag periods by lap span)"
+
+  - name: openwec_drivers_search
+    group: openwec.racing
+    capabilities: [ref.players]
+    summary: "Search endurance racing drivers by name substring, returning driver id, first/last name, nationality and FIA/IMSA driver categorisation rating."
+    base: default
+    path: /drivers/search
+    auth: default
+    params:
+      - { name: name, in: query, type: string, required: true, description: "Driver name substring to search for (e.g. 'Conway', 'Kobayashi', 'Buemi'). Required — the query parameter is `name`, NOT `q` (which returns HTTP 422)." }
+    response_hint: "[{id, first_name, last_name, country, imsa_driver_rating}]  (top-level array)"
+    examples:
+      - description: "Search for Mike Conway"
+        params: {name: "Conway"}

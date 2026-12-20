@@ -12,7 +12,7 @@
 
 **Ask your AI which bookmaker is paying more — and get a real answer.**
 
-Free & open source (MIT). ~888 tools across 68 providers in Claude Desktop,
+Free & open source (MIT). ~996 tools across 88 providers in Claude Desktop,
 Cursor, or any MCP client. `uvx sportsdata-mcp serve` and you're done.
 
 > **You:** Which book has the best price on Parramatta v Penrith, and how big is the spread?
@@ -33,13 +33,15 @@ invisible unless something is reading every book at once.*
 
 **What this one is for: comparing prices, not just fetching scores.** Plenty of
 sports MCP servers will get you fixtures and standings. This one is built around
-*disagreement between books* — eleven bookmakers, the Betfair exchange, and two
-prediction markets (Kalshi, Polymarket) side by side on the same market, plus
-twenty-seven official league/stats feeds. Deep on AU/NZ books (Sportsbet, TAB,
-Ladbrokes, PointsBet, BetR, Dabble) and on racing — thoroughbred, greyhound and
-harness with tote pools and exchange money — which most catalogues skip
-entirely. Capability tags make providers interchangeable, so "compare odds
-across books" is one question rather than forty-three integrations.
+*disagreement between books* — Australian and US sportsbooks, four peer-to-peer
+exchanges (Betfair, Matchbook, Smarkets, SX Bet), and three prediction markets
+(Kalshi, Polymarket, Manifold) side by side on the same market, plus official
+league/federation feeds and deep open analytics (Statcast, MoneyPuck, nflverse,
+nfelo, StatsBomb, American Soccer Analysis, BartTorvik, Squiggle). Deep on AU/NZ
+books (Sportsbet, TAB, Ladbrokes, PointsBet, BetR, Dabble) and on racing —
+thoroughbred, greyhound and harness with tote pools and exchange money — which most
+catalogues skip entirely. Capability tags make providers interchangeable, so
+"compare odds across books" is one question rather than dozens of integrations.
 
 ### Is this for you?
 
@@ -52,16 +54,21 @@ Australian books**: Sportsbet, TAB, PointsBet, BetR, Ladbrokes/Neds, Betfair,
 Dabble, Unibet. Nothing else exposes that, and racing — thoroughbred, greyhound
 and harness, with tote pools and exchange money — is covered to the same depth.
 
-**Also good — you want sport data anywhere in the world.** The other **729
-tools across 60 providers** are not region-locked: MLB, NBA, NFL, NHL, the
-Premier League, cricket, golf, tennis, F1, UFC, fantasy (ESPN, Sleeper, FPL),
-plus Pinnacle and the Kalshi and Polymarket prediction markets. 493 of those
+**Also good — you want sport data anywhere in the world.** The other **837
+tools across 80 providers** are not region-locked: MLB + Statcast, NBA, NFL
+(`nflverse`/`nfelo`), NHL + MoneyPuck, PWHL, Premier League, UEFA, LaLiga, Serie A,
+StatsBomb, American Soccer Analysis, World Rugby, cricket, golf (OWGR + Data Golf),
+tennis (WTA + ATP), F1 + WEC/IMSA, UFC, LoL Esports, fantasy (ESPN, Sleeper, FPL,
+FantasyCalc), plus Pinnacle, Action Network (US multi-book odds + public betting
+splits), Matchbook, Smarkets, SX Bet, Kalshi, Polymarket and Manifold. 598 of those
 need no key at all.
 
-**Not a fit — you want US sportsbook odds.** Those eight books are licensed for
-Australia and block traffic from outside it. From the US you get Pinnacle,
-FanDuel, Kalshi and Polymarket for prices; the stats and fantasy side works in
-full. For a small NBA sample, the keyless [ParlayAPI preview](documentation/ParlayAPI.md) returns up to five events. Book and market availability vary by fixture.
+**On US sportsbook odds.** The eight Australian books above are licensed for
+Australia and block traffic from outside it. From the US (or globally) you still
+get multi-book US lines and public ticket/money splits via Action Network, plus
+Pinnacle, FanDuel, Matchbook, Smarkets, SX Bet, Kalshi, Polymarket, Manifold and
+the keyless [ParlayAPI preview](documentation/ParlayAPI.md) — alongside the full
+stats, analytics and fantasy catalogue.
 
 ### It can now place bets. Read this bit.
 
@@ -129,9 +136,9 @@ The catalogue spans bookmakers, league/governing-body feeds, and stats
 aggregators, and it keeps growing. New providers are added by dropping a YAML
 spec into `src/sportsdata_mcp/specs/` — the engine needs no code changes — so
 the exact provider and tool counts move over time. Run `sportsdata-mcp
-list-groups` for the live inventory, and three meta-tools (group discovery,
-capability lookup, resource listing) are always on regardless of what you
-enable.
+list-groups` for the live inventory, and always-on meta-tools (group discovery,
+capability lookup, keyword tool search, resource listing, session stats) stay
+available regardless of what you enable.
 
 ## Install
 
@@ -221,7 +228,7 @@ variable first, then by a `secrets: { SOME_VAR: "..." }` entry of the same name
 
 | Variable | Effect |
 | --- | --- |
-| `SPORTSDATA_MCP_GROUPS` | Group selector; overrides `enabled_groups`. Accepts presets (`free`, `au-books`, `racing`, `arb`, `fantasy`, `chess`, `official-stats`, `aus`, `odds`, `motorsport`, `all`), a provider id (`espn`) or glob (`espn.*`), literal groups, and exclusions (`*,-twitter`). Run `list-groups` to see every preset with its tool count. |
+| `SPORTSDATA_MCP_GROUPS` | Group selector; overrides `enabled_groups` (or pass `--groups` to `serve` / `doctor`). Accepts presets (`free`, `au-books`, `racing`, `arb`, `odds`, `fantasy`, `official-stats`, `analytics`, `backtest`, `soccer`, `us-sports`, `rugby`, `tennis`, `cricket`, `golf`, `motorsport`, `esports`, `chess`, `aus`, `all`), a provider id (`espn`) or glob (`espn.*`), literal groups, and exclusions (`*,-twitter`). Run `list-groups` to see every preset with its tool count. |
 | `SPORTSDATA_MCP_CONFIG` | Path to a config file (see resolution order above). |
 | `SPORTSDATA_MCP_MAX_BYTES` | Global response-size cap in bytes for every provider that doesn't set its own `max_response_bytes`. `0` (the default) means no cap. |
 | `SPORTSDATA_MCP_CACHE_TTL` | Seconds to cache identical GET responses (default `60`, `0` disables). Absorbs the duplicate calls a model makes while reasoning, without staling live prices. Per provider: `providers.<id>.cache_ttl_seconds`. |
@@ -243,9 +250,10 @@ to activate it; leave them unset (the default) and nothing changes.
 e.g. `DATAGOLF_KEY` for DataGolf, `X_BEARER_TOKEN` for Twitter/X. Everything else
 needs no key at all.
 
-Meta-tools (`list_available_groups`, `list_tools_by_capability`, `list_resources`)
-are always registered regardless of what is enabled, so a fresh install can still
-guide the model to turn groups on.
+Meta-tools (`list_available_groups`, `list_tools_by_capability`, `search_tools`,
+`list_resources`, `sportsdata_session_stats`, `sportsdata_feedback`) are always
+registered regardless of what is enabled, so a fresh install can still guide the
+model to find or turn groups on.
 
 **On the response-size cap.** There is **no cap by default** — every tool returns
 whatever the upstream API sends. If you want to guard the model's context window you
@@ -803,6 +811,235 @@ scope). ⚠️ **Geo-gated**: Polymarket drops connections at the network edge
 from restricted jurisdictions (verified: AU IPs time out on every host) — run
 from an unrestricted region or VPN. Flow: `polymarket_events` → a market's
 `clobTokenIds` → `polymarket_book` / `polymarket_price_history`.
+
+### Matchbook — `api.matchbook.com` (back/lay betting exchange, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `matchbook.reference` | 2 | Active sports catalogue (`sport-id`) and nested sport/competition navigation trees |
+| `matchbook.exchange` | 4 | Open/in-running events, single-event detail, paginated markets, and runner back/lay price ladders |
+
+Peer-to-peer betting exchange read surface with multi-level **back/lay order-book depth**
+and available liquidity (`available-amount`) alongside `betfair`, `smarkets`, and `pinnacle`.
+No key or login required (the provider sends the required `Accept` and `User-Agent` headers
+and maps hyphenated query parameters like `per-page`, `exchange-type`, and `price-depth`
+automatically); note each runner's `prices[]` mixes `"back"` and `"lay"` entries, so split
+on `side`. See [documentation/Matchbook.md](documentation/Matchbook.md).
+
+### Smarkets — `api.smarkets.com` (betting & prediction exchange, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `smarkets.exchange` | 6 | Event tree, popular sport event shortcuts, event markets, outcome contracts, live order-book quotes, and traded volumes |
+
+Keyless peer-to-peer exchange bridging sports betting (`betfair`, `matchbook`, `pinnacle`)
+and binary prediction markets (`kalshi`, `polymarket`). Watch the units on quotes: `price`
+is **implied-probability basis points (`0–10000`)** (`2174` = 21.74% = decimal odds
+`10000 / 2174 = 4.60`, with `offers` to back and `bids` to lay) and `quantity` is
+**1/10000ths of currency payout** (divide by `10000` for £/€ payout). Note `/markets/`
+rejects `?limit=` with HTTP 400. See [documentation/Smarkets.md](documentation/Smarkets.md).
+
+### Action Network — `api.actionnetwork.com` (multi-book US odds + public splits, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `actionnetwork.odds` | 3 | ~464 sportsbook IDs, multi-book US scoreboards/odds, and public ticket % vs money % splits |
+
+Brings multi-book US sportsbook lines (DraftKings, FanDuel, BetMGM, Caesars, bet365)
+plus **Open** (`bookId=30`) and **Consensus** (`bookId=15`) into the keyless tier — and
+adds **public betting ticket % and money % splits** across 10 leagues (`nfl`, `nba`,
+`mlb`, `nhl`, `ncaaf`, `ncaab`, `wnba`, `soccer`, `ufc`, `golf`). Odds are American
+format and `soccer` returns `schedule_info` instead of `league` at the top level. See
+[documentation/ActionNetwork.md](documentation/ActionNetwork.md).
+
+### SX Bet — `api.sx.bet` (P2P sports exchange, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `sxbet.reference` | 2 | 30 supported sports and per-sport leagues with active status |
+| `sxbet.markets` | 4 | Active CLOB markets, league fixtures, popular markets, and v3 public trade tape |
+
+An on-chain peer-to-peer **sports betting exchange** spanning 30 sports with transparent
+matched fills — lining up alongside Kalshi and Polymarket on `prediction.markets_list`
+and `prediction.trades`. Watch two quirks: `/fixture/active` requires `leagueId` (not
+`sportId`), and trade odds arrive as `10^20`-scaled implied probabilities with atomic
+token stakes (6-decimal USDC). See [documentation/SXBet.md](documentation/SXBet.md).
+
+### Manifold Markets — `api.manifold.markets` (prediction markets, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `manifold.markets` | 5 | Market catalogue, keyword/topic search by 24h volume or liquidity, full detail by id or slug, topic groups |
+| `manifold.trades` | 2 | Public bet tape with `probBefore`/`probAfter` probability ticks, top/bottom holder positions per market |
+
+Joins `polymarket` and `kalshi` on the `prediction.*` capabilities with **no auth and no geo-gating**, covering the long tail of community-created sports awards, props, and futures markets. List endpoints return top-level arrays, all timestamps are Unix milliseconds, and `probability` lives on `answers[]` rather than the top level for multiple-choice markets. See [documentation/Manifold.md](documentation/Manifold.md).
+
+### OWGR — `apiweb.owgr.com` (Official World Golf Ranking, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `owgr.golf` | 1 | Official weekly rolling 2-year world golf rankings with average/total points, applied vs actual divisors, and movement |
+
+Brings authoritative men's world golf rankings into the `free` preset alongside the keyed `datagolf_rankings` model — no key, no geo-block, and full player/country/region metadata embedded inline. Note that `pointsLost` is negative, `regionId=0`/`countryId=0` mean worldwide, and the dead 404 events/countries/regions routes are intentionally omitted. See [documentation/OWGR.md](documentation/OWGR.md).
+
+### World Rugby — `api.wr-rims-prod.pulselive.com` (official rugby API, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `worldrugby.rugby` | 5 | Men's & Women's official world rankings (current + historical by date), fixtures/results, match summaries (lineups, scoring, officials), events, and teams |
+
+The official PulseLive backend behind world.rugby — keyless and global, gated only on
+`Origin`/`Referer` headers (sent automatically). Rankings support arbitrary historical
+snapshots via `date=YYYY-MM-DD`, while paginated collections use 0-based `{pageInfo, content}`
+envelopes; note that `worldrugby_teams` stores names in `naming[]` rather than top-level
+`name`, and IDs mix legacy numeric strings with UUIDs. See
+[documentation/WorldRugby.md](documentation/WorldRugby.md).
+
+### UEFA — `match.uefa.com` / `standings.uefa.com` / `compstats.uefa.com` (official European football, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `uefa.matches` | 2 | Competition fixtures/results and global live scoreboard across all UEFA tournaments |
+| `uefa.standings` | 1 | League-phase and group-stage tables with qualification labels |
+| `uefa.stats` | 2 | Season player and team stat leaderboards with hydrated FAME profiles |
+
+UEFA's own three-host API covering Champions League (`1`), Europa League (`14`),
+Conference League (`2014`), Euro (`3`), Nations League (`2017`), and Women's Champions
+League (`101`). Two quirks to know: `seasonYear` is the **ending** calendar year
+(`2025` = 2024/25, opposite the domestic leagues), and every endpoint returns a top-level
+array with stringified stat values (`"23"`). See
+[documentation/UEFA.md](documentation/UEFA.md).
+
+### American Soccer Analysis — `app.americansocceranalysis.com` (no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `americansocceranalysis.reference` | 5 | Teams, players, stadia, managers, and referees across `mls`, `nwsl`, `uslc`, `usl1`, `mlsnp`, and `usls` |
+| `americansocceranalysis.matches` | 1 | Full-season game schedules and results with `expanded_minutes` and entity IDs |
+| `americansocceranalysis.analytics` | 6 | Team & player `xG`/`xPoints`, goalkeeper post-shot `xG` faced, six-action Goals Added (`g+`), and `xPass` |
+
+Adds North American soccer's deepest public analytics layer alongside ESPN's basic
+scoreboards. Games and analytics rows carry opaque 10-character IDs (resolve them via
+`americansocceranalysis.reference`), goalkeeper `goals_minus_xgoals_gk` is negative
+when a keeper outperforms expectations, and `/{league}/players` must never be passed
+`season_name` or `limit` (HTTP 500). See
+[documentation/AmericanSoccerAnalysis.md](documentation/AmericanSoccerAnalysis.md).
+
+### StatsBomb Open Data — `raw.githubusercontent.com/hudl/open-data` (no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `statsbomb.reference` | 2 | All 80 free competition-seasons and per-competition match catalogues |
+| `statsbomb.match` | 3 | Matchday lineups with positional stints, full on-ball event streams (~2-4 MB), and 360 freeze frames (~5-10 MB) |
+
+Hudl/StatsBomb's curated public archive of spatial football event data on a 120×80
+yard pitch — every pass, shot (`statsbomb_xg`), carry, pressure, and (for 360-enabled
+tournaments like the 2022 FIFA World Cup) visible-player freeze frames. Check
+`match_available_360` before calling `statsbomb_three_sixty` (non-360 matches 404),
+and inspect `statsbomb_lineups` first when multi-megabyte event streams are not
+needed. See [documentation/StatsBomb.md](documentation/StatsBomb.md).
+
+### Baseball Savant / MLB Statcast — `baseballsavant.mlb.com` (MLB tracking, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `baseballsavant.statcast` | 6 | Expected stats (`xBA`/`xSLG`/`xwOBA`), exit velocity & barrels, pitch-arsenal run values, Outs Above Average, sprint speed, 1–100 Statcast percentiles (CSV → JSON) |
+
+The Statcast tracking layer underneath `mlb`, sharing the exact same MLBAM `player_id` (`personId`). All six leaderboards ship as UTF-8 CSV when `csv=true` (decoded into JSON row arrays by the engine, with BOM stripped and all cells arriving as strings); note `outs_above_average` expects capitalized `type=Fielder` and `est_*_minus_*_diff` holds actual minus expected. See [documentation/BaseballSavant.md](documentation/BaseballSavant.md).
+
+### MoneyPuck — `moneypuck.com` (NHL expected goals & analytics, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `moneypuck.nhl` | 4 | Season-summary xG, Corsi, Fenwick, danger-zone shots, Game Score, and GSAx for teams (~100 KB), goalies (~93 KB), skaters (LARGE ~3.4 MB), and lines (LARGE ~1.6 MB) (CSV → JSON) |
+
+The public NHL analytics layer alongside `nhl`, sharing official 7-digit `playerId`s while addressing seasons by 4-digit start year (`2025` = 2025–26). Every entity repeats across five `situation` rows (`all`, `5on5`, `5on4`, `4on5`, `other`), ice time is in seconds (`iceTime` on teams, `icetime` on players/lines), and all CSV values arrive as strings. See [documentation/MoneyPuck.md](documentation/MoneyPuck.md).
+
+### nflverse — `github.com/nflverse` (NFL historical data & closing lines, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `nflverse.reference` | 3 | Team crosswalk (NFL/ESPN/PFR/PFF/SBR/DraftKings), Combine measurables since 2000, Draft picks & career AV since 1980 |
+| `nflverse.rosters` | 4 | Trade ledger since 2002, weekly injury reports (2009–2024), seasonal rosters with 10+ player ID crosswalks, weekly depth charts |
+| `nflverse.games` | 1 | Every NFL regular-season and playoff game since 1999 with scores, closing spreads/totals/moneylines, weather, rest, QBs, coaches |
+
+The open-source NFL analytics backbone, published as CSV downloads decoded into JSON row objects. Pairs with `footballdatauk` and `nfelo` on `stats.closing_odds` for historical CLV backtesting and supplies master team/player ID crosswalks for joining `espn`, `sleeper`, and `nfelo`. Watch the sign flip on `nflverse_games.spread_line`: home favourites are **positive** (opposite of sportsbooks and `nfelo`). See [documentation/NFLverse.md](documentation/NFLverse.md).
+
+### nfelo — `raw.githubusercontent.com/greerreNFL/nfelo` (NFL Elo power ratings & spread model, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `nfelo.nfl` | 3 | 32-team QB-adjusted Elo power snapshot, current-week spread & win-probability projections, historical game Elo + modifiers back to 2009 |
+
+The quantitative forecasting model layer for the NFL — joining `squiggle` on `stats.model_predictions` and `nflverse` on `stats.closing_odds`. Uses `nflverse`'s exact `YYYY_WW_AWAY_HOME` `game_id` for 1:1 joins while keeping standard sportsbook spread signs (negative = home favourite). `elo_snapshot.csv` and `nfelo_games.csv` carry a harmless leading unnamed pandas index column `""`. See [documentation/Nfelo.md](documentation/Nfelo.md).
+
+### BartTorvik T-Rank — `barttorvik.com` (NCAA D-I basketball analytics, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `barttorvik.ncaab` | 3 | Season T-Rank ratings (`adjoe`/`adjde`/Barthag/WAB/SOS), Four Factors + shooting splits (2008 →), and NCAA Tournament team sheets |
+
+Adds the tempo-free analytics and bracketology layer alongside `ncaa` and `espn`. Season CSVs use the season-ending year (`2025` = 2024–25) and parse via `response_format: csv` (every value is a string); `getadvstats.php` is deliberately excluded because it serves a Cloudflare 405 challenge. See [documentation/BartTorvik.md](documentation/BartTorvik.md).
+
+### FantasyCalc — `api.fantasycalc.com` (NFL dynasty & redraft trade values, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `fantasycalc.nfl` | 1 | Crowdsourced trade values (1QB/Superflex, PPR, TE premium, 8–16 teams) refreshed every 3 hours, with Sleeper/MFL/ESPN IDs |
+
+Market-clearing trade valuations derived from real completed fantasy football trades (officially permitted via `GET /values/current`). Every row ships `sleeperId`, `mflId`, and `espnId` for direct joins onto `sleeper`, `myfantasyleague`, and `espnfantasy` rosters — filter `player.position != "PICK"` in dynasty mode to exclude ~24 future rookie draft picks. See [documentation/FantasyCalc.md](documentation/FantasyCalc.md).
+
+### TennisMyLife — `raw.githubusercontent.com/Tennismylife/TML-Database` (ATP match stats, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `tennismylife.tennis` | 3 | Ongoing ATP tournaments, full Open Era season match-by-match serve/return stats back to 1968, and the 7,600+ ATP player biographical catalogue (CSV) |
+
+Fills the keyless men's ATP Tour gap alongside `wta` (women's official API), serving
+50-column match box scores (aces, double faults, first-serve %, break points
+saved/faced, rankings and set scores) plus biographical player records via
+`response_format: csv`. Every value arrives as a string and dates use compact
+`YYYYMMDD` — cast before arithmetic. See
+[documentation/TennisMyLife.md](documentation/TennisMyLife.md).
+
+### PWHL — `lscluster.hockeytech.com` (official HockeyTech feed, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `pwhl.hockey` | 7 | Seasons, franchises, full-season schedule, standings, skater and goalie leaders, and rolling live scorebar |
+
+Official Professional Women's Hockey League data from `thepwhl.com`'s LeagueStat /
+HockeyTech ModuleKit backend, shipping the site's public frontend query key as a
+default (overridable via `PWHL_API_KEY` if rotated). Watch two HockeyTech quirks:
+`pwhl_standings` prepends a `repeatheader` divider row before the real team entries,
+and all numeric fields arrive as strings. See
+[documentation/PWHL.md](documentation/PWHL.md).
+
+### LoL Esports — `esports-api.lolesports.com` (League of Legends, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `lolesports.reference` | 3 | Official leagues (Worlds, MSI, LEC, LCS, LCK, LPL), tournament splits, teams + rosters |
+| `lolesports.matches` | 3 | Cursor-paginated match schedule, live broadcasts, stage-by-stage tournament standings |
+
+Riot Games' official `lolesports.com` persisted gateway — ships the site's public
+`x-api-key` as a working default (overridable via `LOLESPORTS_API_KEY` if rotated).
+League and tournament ids are 18-digit numeric strings, `lolesports_teams` is ~1.5 MB
+unless filtered by team slug `id`, and `lolesports_schedule` paginates via opaque
+`pages.older`/`pages.newer` cursors. See [documentation/LoLEsports.md](documentation/LoLEsports.md).
+
+### OpenWEC — `api.openwec.com` (endurance motorsport, no key)
+
+| Group | Tools | Notes |
+|---|---:|---|
+| `openwec.racing` | 9 | WEC, IMSA, ELMS, ALMS, LMC: series, seasons, events, sessions, results, stints, lap gaps, race control, driver search |
+
+Public endurance-racing timing and strategy data derived from Al Kamel Systems feeds —
+covering multi-class sportscar racing (Hypercar, LMP2, LMGT3, GTP, GTD) back to 2012.
+Walk `series → seasons → events → sessions` (the flat `/events/{id}/sessions` path
+404s) to reach classifications, pit stints, per-lap seconds gaps and Safety Car/FCY
+logs; driver search requires `?name=` (not `?q=`). See
+[documentation/OpenWEC.md](documentation/OpenWEC.md).
 
 ### X (Twitter) — `api.x.com` (needs a Bearer token)
 

@@ -1,0 +1,141 @@
+spec_version: 1
+
+# UEFA (uefa.com) — the official European football REST APIs powering uefa.com across
+# UEFA Champions League, Europa League, Conference League, UEFA Euro, Nations League,
+# and UEFA Women's Champions League. Keyless, public, global, not geo-blocked.
+#
+# THREE SUBDOMAIN HOSTS (all three live-verified 2026-12-20):
+#   * matches:   https://match.uefa.com/v5       — fixtures, results, and live scores
+#   * standings: https://standings.uefa.com/v1   — league-phase & group-stage tables
+#   * stats:     https://compstats.uefa.com/v1   — player and team competition rankings
+#
+# TWO CONVENTIONS THAT BREAK CALLS IF MISSED:
+#   1. `seasonYear` is the ENDING calendar year of a split-year season:
+#      2025 = 2024/25 (completed), 2027 = 2026/27. This is the OPPOSITE of
+#      premierleague/laliga/seriea, which index seasons by starting year.
+#   2. Every endpoint returns a TOP-LEVEL JSON ARRAY ([...]), not a wrapped object.
+#      And compstats returns numeric stat values as STRINGS ("23") — cast before math.
+#
+# COMMON competitionIds:
+#   1    = UEFA Champions League
+#   14   = UEFA Europa League
+#   2014 = UEFA Conference League
+#   3    = UEFA Euro
+#   2017 = UEFA Nations League
+#   101  = UEFA Women's Champions League
+#
+# All entity ids come from UEFA's FAME database (`idProvider: "FAME"`).
+
+provider:
+  id: uefa
+  display_name: "UEFA (uefa.com — official European football API)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/UEFA.md"
+  base_urls:
+    matches: https://match.uefa.com/v5
+    standings: https://standings.uefa.com/v1
+    stats: https://compstats.uefa.com/v1
+  default_headers:
+    User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    Accept: "application/json"
+  auth:
+    default:
+      type: none
+  requires_user_key: false
+  shapes_verified: true
+  defaults:
+    rate_limit_rps: 4
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── uefa.matches ─────────────────────────────────────────────────────
+  - name: uefa_matches
+    group: uefa.matches
+    capabilities: [sport.fixtures_by_date, sport.match_score]
+    summary: "Fixtures and results for any UEFA competition and season (Champions League, Europa, Conference, Euro, Nations League, Women's UCL). Returns a top-level array of rich match objects with scores, kickOffTime, teams, matchday, round, referees, and playerEvents."
+    base: matches
+    path: /matches
+    auth: default
+    params:
+      - { name: competitionId, in: query, type: integer, required: true, description: "UEFA competition id: 1=Champions League, 14=Europa League, 2014=Conference League, 3=UEFA Euro, 2017=Nations League, 101=Women's Champions League." }
+      - { name: seasonYear, in: query, type: integer, required: true, description: "ENDING calendar year of the season (e.g. 2025 = 2024/25, 2027 = 2026/27 — NOT the starting year)." }
+      - { name: offset, in: query, type: integer, default: 0, description: "0-based pagination offset into the match list." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Maximum number of matches per page (each match object is ~35 KB; keep limit modest)." }
+      - { name: order, in: query, type: string, default: "ASC", enum: [ASC, DESC], description: "Chronological sort direction by kickoff time ('ASC' oldest first, 'DESC' newest first)." }
+    response_hint: "[{id, competition, competitionPhase, seasonYear, round, matchday, leg, sessionNumber, kickOffTime, fullTimeAt, status, homeTeam:{id, idProvider:'FAME', internationalName, countryCode, logoUrl}, awayTeam:{…}, score, condition, lineupStatus, matchAttendance, behindClosedDoors, referees, playerEvents, relatedMatches}]  (top-level array; ~35 KB/match)"
+    examples:
+      - description: "Opening matches of the completed 2024/25 UEFA Champions League"
+        params: { competitionId: 1, seasonYear: 2025, offset: 0, limit: 5, order: ASC }
+
+  - name: uefa_livescore
+    group: uefa.matches
+    capabilities: [sport.in_play, sport.match_score]
+    summary: "Live in-play UEFA matches across all competitions with current score, clock, teams, and competition metadata. Returns an empty array ([]) whenever no UEFA match is currently in play."
+    base: matches
+    path: /livescore
+    auth: default
+    response_hint: "[{id, homeTeam, awayTeam, score, kickOffTime, status, competition, round, matchday, …}]  (top-level array; legitimately empty [] outside live European match windows)"
+    examples:
+      - description: "Currently live UEFA matches"
+        params: {}
+
+  # ─── uefa.standings ───────────────────────────────────────────────────
+  - name: uefa_standings
+    group: uefa.standings
+    capabilities: [stats.ladder]
+    summary: "League-phase or group-stage standings tables for any UEFA competition and season, including per-team rows, qualificationLabels, round metadata, and table status."
+    base: standings
+    path: /standings
+    auth: default
+    params:
+      - { name: competitionId, in: query, type: integer, required: true, description: "UEFA competition id: 1=Champions League, 14=Europa League, 2014=Conference League, 3=UEFA Euro, 2017=Nations League, 101=Women's Champions League." }
+      - { name: seasonYear, in: query, type: integer, required: true, description: "ENDING calendar year of the season (e.g. 2025 = 2024/25, 2027 = 2026/27 — NOT the starting year)." }
+    response_hint: "[{group:{competitionId, id, metaData:{groupName, groupShortName}, order, phase, roundId, seasonYear, teams:[…]}, items:[…], qualificationLabels:[…], round:{…}, status}]  (top-level array — 1 entry for the 36-team League phase, or 1 per group in group-stage competitions)"
+    examples:
+      - description: "Completed 2024/25 UEFA Champions League league-phase standings"
+        params: { competitionId: 1, seasonYear: 2025 }
+
+  # ─── uefa.stats ───────────────────────────────────────────────────────
+  - name: uefa_player_rankings
+    group: uefa.stats
+    capabilities: [stats.leaders_season, stats.player_season]
+    summary: "Season player stat leaderboards for any UEFA competition (goals, assists, attempts, minutes played, saves, top speed, etc.), with hydrated player bio and club metadata."
+    base: stats
+    path: /player-ranking
+    auth: default
+    params:
+      - { name: competitionId, in: query, type: integer, required: true, description: "UEFA competition id: 1=Champions League, 14=Europa League, 2014=Conference League, 3=UEFA Euro, 2017=Nations League, 101=Women's Champions League." }
+      - { name: seasonYear, in: query, type: integer, required: true, description: "ENDING calendar year of the season (e.g. 2025 = 2024/25, 2027 = 2026/27 — NOT the starting year)." }
+      - { name: phase, in: query, type: string, default: "TOURNAMENT", enum: [TOURNAMENT, QUALIFYING], description: "Competition phase: 'TOURNAMENT' (main league/group + knockout stages) or 'QUALIFYING'." }
+      - { name: stats, in: query, type: string, default: "goals", description: "Comma-separated UEFA player stat metric(s) to rank by (e.g. 'goals', 'assists', 'attempts', 'minutes_played_official', 'distance_covered', 'top_speed', 'saves')." }
+      - { name: optionalFields, in: query, type: string, default: "PLAYER,TEAM", description: "Hydration blocks to inline on each row — keep 'PLAYER,TEAM' so full player bio and club objects accompany playerId/teamId." }
+      - { name: order, in: query, type: string, default: "DESC", enum: [DESC, ASC], description: "Sort direction on the primary stat ('DESC' highest first, 'ASC' lowest first)." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Maximum number of ranked players to return per page." }
+      - { name: offset, in: query, type: integer, default: 0, description: "0-based pagination offset." }
+    response_hint: "[{idProvider:'FAME', playerId, teamId, player:{id, internationalName, clubShirtName, fieldPosition, detailedFieldPosition, clubId, clubJerseyNumber, countryCode, birthDate, age, height, imageUrl}, team:{id, internationalName, countryCode, logoUrl}, statistics:[{name, value (STRING), translations}]}]  (top-level array; statistics[].value is a STRING)"
+    examples:
+      - description: "Top 10 scorers in the completed 2024/25 UEFA Champions League"
+        params: { competitionId: 1, seasonYear: 2025, phase: TOURNAMENT, stats: goals, optionalFields: "PLAYER,TEAM", order: DESC, limit: 10, offset: 0 }
+
+  - name: uefa_team_rankings
+    group: uefa.stats
+    capabilities: [stats.leaders_season, stats.team_season]
+    summary: "Season club or national-team stat leaderboards for any UEFA competition (goals, attempts, possession, passing accuracy, recovered balls, clean sheets, etc.), with hydrated team metadata."
+    base: stats
+    path: /team-ranking
+    auth: default
+    params:
+      - { name: competitionId, in: query, type: integer, required: true, description: "UEFA competition id: 1=Champions League, 14=Europa League, 2014=Conference League, 3=UEFA Euro, 2017=Nations League, 101=Women's Champions League." }
+      - { name: seasonYear, in: query, type: integer, required: true, description: "ENDING calendar year of the season (e.g. 2025 = 2024/25, 2027 = 2026/27 — NOT the starting year)." }
+      - { name: phase, in: query, type: string, default: "TOURNAMENT", enum: [TOURNAMENT, QUALIFYING], description: "Competition phase: 'TOURNAMENT' (main tournament) or 'QUALIFYING'." }
+      - { name: stats, in: query, type: string, default: "goals", description: "Comma-separated UEFA team stat metric(s) to rank by (e.g. 'goals', 'attempts', 'ball_possession', 'passes_accuracy', 'recovered_ball', 'clean_sheet')." }
+      - { name: optionalFields, in: query, type: string, default: "TEAM", description: "Hydration blocks to inline on each row — keep 'TEAM' so full club/national-team objects accompany teamId." }
+      - { name: order, in: query, type: string, default: "DESC", enum: [DESC, ASC], description: "Sort direction on the primary stat ('DESC' highest first, 'ASC' lowest first)." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Maximum number of ranked teams to return per page." }
+      - { name: offset, in: query, type: integer, default: 0, description: "0-based pagination offset." }
+    response_hint: "[{idProvider:'FAME', teamId, team:{id, internationalName, countryCode, associationId, confederationType, logoUrl}, statistics:[{name, value (STRING), translations}]}]  (top-level array; statistics[].value is a STRING)"
+    examples:
+      - description: "Top 10 scoring clubs in the completed 2024/25 UEFA Champions League"
+        params: { competitionId: 1, seasonYear: 2025, phase: TOURNAMENT, stats: goals, optionalFields: TEAM, order: DESC, limit: 10, offset: 0 }

@@ -52,17 +52,14 @@ capabilities:
     description: "Text or play-by-play commentary for a match."
   - id: sport.injuries
     description: "Injury report / inactive list for a team or league."
-    single_provider: true
   - id: sport.depth_chart
     description: "Team depth chart (positional ordering of the roster)."
-    single_provider: true
   - id: sport.transactions
     description: "Roster transactions log (signings, trades, waivers, call-ups)."
   - id: sport.draft
     description: "Draft results / picks for a given season."
   - id: sport.rankings
     description: "Poll rankings (AP, coaches, committee) for a league."
-    single_provider: true
 
   # ─── Stats — basic ───────────────────────────────────────────────────
   - id: stats.player_match
@@ -87,14 +84,12 @@ capabilities:
     description: "Current ladder / standings / conference standings for a competition."
   - id: stats.head_to_head
     description: "Head-to-head history between two teams."
-    single_provider: true
 
   # ─── Stats — advanced / sport-specific ───────────────────────────────
   - id: stats.advanced_metrics
     description: "Advanced / synergy / tracking stats not in basic box scores (PER, true shooting, xG, etc.)."
   - id: stats.shot_chart
     description: "Shot location / spatial data (basketball, soccer, hockey)."
-    single_provider: true
   - id: stats.play_by_play
     description: "Event-level play-by-play log of a game."
   - id: stats.fantasy_projections
@@ -104,27 +99,19 @@ capabilities:
 
   - id: stats.closing_odds
     description: "Historical closing prices per match from multiple bookmakers — the baseline for CLV and backtesting."
-    single_provider: true
 
   - id: stats.model_predictions
     description: "Third-party forecasting-model output: tipped winner, predicted margin, confidence, simulated finishing positions."
-    single_provider: true
 
   # ─── Fantasy leagues (a user's own managed league, not the pro competition) ──
-  # ESPN Fantasy is the only provider today; drop `single_provider` if a second
-  # fantasy platform (Yahoo, Sleeper, DraftKings) is ever added.
   - id: fantasy.league_settings
     description: "A fantasy league's configuration: scoring rules, roster slots, schedule, waivers, keepers."
-    single_provider: true
   - id: fantasy.rosters
     description: "Fantasy team rosters / weekly lineups (which players a fantasy manager holds and starts)."
-    single_provider: true
   - id: fantasy.matchups
     description: "Fantasy head-to-head matchups for a scoring period, with each side's points."
-    single_provider: true
   - id: fantasy.free_agents
     description: "Players available in a fantasy league (free agents / waivers) with ownership and ratings."
-    single_provider: true
 
   # ─── Sport — fixtures (non-betting data sources) ─────────────────────
   - id: sport.fixtures_by_date
@@ -133,7 +120,6 @@ capabilities:
     description: "Detailed game box score (quarter/period scores, team totals, leaders)."
   - id: sport.season_summary
     description: "End-of-season / current-state league summary (champion, top scorer, awards)."
-    single_provider: true
 
   # ─── Catalogue / reference ───────────────────────────────────────────
   - id: ref.archive_coverage

@@ -82,7 +82,7 @@ async def test_rate_limit_is_reported_as_such():
     http = _client("", status=429)
     with pytest.raises(ToolError) as ei:
         await http.request_json(method="GET", base="default", url="/x.csv", response_format="csv")
-    assert ei.value.code == "HTTP_429"
+    assert ei.value.code == "RATE_LIMITED"
     await http.aclose()
 
 
@@ -105,9 +105,9 @@ async def test_json_endpoints_are_unaffected():
     await http.aclose()
 
 
-def test_only_footballdatauk_declares_csv():
-    """If a second provider ever needs CSV that's fine — but it should be a deliberate
-    choice, not something that spread by copy-paste."""
+def test_only_deliberate_providers_declare_csv():
+    """CSV is reserved for datasets published only as CSV — adding another provider
+    should be a deliberate choice, not something that spread by copy-paste."""
     from sportsdata_mcp.spec_loader import load_all_specs
 
     csv_providers = {
@@ -116,4 +116,12 @@ def test_only_footballdatauk_declares_csv():
         for ep in s.endpoints
         if getattr(ep, "response_format", "json") == "csv"
     }
-    assert csv_providers == {"footballdatauk"}
+    assert csv_providers == {
+        "barttorvik",
+        "baseballsavant",
+        "footballdatauk",
+        "moneypuck",
+        "nfelo",
+        "nflverse",
+        "tennismylife",
+    }

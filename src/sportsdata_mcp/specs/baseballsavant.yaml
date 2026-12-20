@@ -1,0 +1,176 @@
+spec_version: 1
+
+# Baseball Savant / MLB Statcast — official MLB tracking leaderboards served as CSV.
+# Free, keyless, no signup, no bot challenge.
+#
+# WHY THIS EXISTS ALONGSIDE `mlb`. The `mlb` provider (statsapi.mlb.com) gives you
+# schedules, box scores, rosters, standings, and traditional box-score leaders. Baseball
+# Savant is the Statcast tracking layer underneath it: expected batting metrics (xBA,
+# xSLG, xwOBA), batted-ball quality (exit velocity, launch angle, barrels, sweet-spot%,
+# hard-hit%), pitch-by-pitch arsenal run values and whiff rates, Outs Above Average
+# fielding splits, sprint speed, and 1-100 Statcast percentile rankings.
+#
+# SHARED ID MODEL. Every row carries `player_id` — the exact MLBAM `personId` used by
+# `mlb_player` and `mlb_team_roster` (e.g. 691718 = Pete Crow-Armstrong, 592332 = Kevin
+# Gausman). Sprint speed also carries `team_id` matching `mlb_teams`.
+#
+# CSV, NOT JSON. All six endpoints return HTML unless `csv=true` is passed; with
+# `csv=true` they return UTF-8 CSV (often with a UTF-8 BOM, stripped automatically by
+# the engine's CSV decoder) and are returned to the model as ordinary JSON arrays of
+# row objects. Every cell arrives as a STRING — cast numeric columns before math or
+# sorting.
+#
+# QUIRKS WORTH KNOWING (all observed live 2026-12-20):
+#   * First column header is literally `"last_name, first_name"` (with a comma inside
+#     the key) on five endpoints, and `"player_name"` on `percentile-rankings`.
+#   * On `expected_statistics`, `est_ba_minus_ba_diff` / `est_slg_minus_slg_diff` /
+#     `est_woba_minus_woba_diff` are computed as ACTUAL minus EXPECTED (e.g. ba - est_ba),
+#     the opposite of what the column name reads.
+#   * On `outs_above_average`, `type` MUST be capitalized (`Fielder`, `Pitcher`, `Team`),
+#     and success-rate columns carry trailing `%` signs (`"72%"`).
+#   * On `percentile-rankings`, unqualified metrics are empty strings `""`, not nulls.
+#
+# Probed live 2026-12-20: all 6 leaderboard CSV endpoints returned HTTP 200.
+
+provider:
+  id: baseballsavant
+  display_name: "Baseball Savant / MLB Statcast (baseballsavant.mlb.com, CSV)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/BaseballSavant.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://baseballsavant.mlb.com/leaderboard
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "text/csv, */*"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 2
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── baseballsavant.statcast ──────────────────────────────────────────
+  - name: baseballsavant_expected_stats
+    group: baseballsavant.statcast
+    capabilities: [stats.advanced_metrics, stats.player_season, stats.leaders_season]
+    summary: "Statcast expected statistics leaderboard (xBA, xSLG, xwOBA, actual rates, and actual-vs-expected diffs) for MLB batters or pitchers across a season."
+    base: default
+    path: /expected_statistics
+    auth: default
+    response_format: csv
+    params:
+      - { name: type, in: query, type: string, default: batter, enum: [batter, pitcher], description: "Evaluate 'batter' (expected hitting outcomes) or 'pitcher' (expected outcomes allowed)." }
+      - { name: year, in: query, type: integer, default: 2025, description: "MLB season year (Statcast era: 2015 onward), e.g. 2025." }
+      - { name: min, in: query, type: string, default: q, description: "Minimum plate appearances or batted-ball threshold: 'q' for qualified players, or an integer string like '50', '100', '250'." }
+      - { name: filterType, in: query, type: string, enum: [pa, bip], description: "Optional denominator for `min`: 'pa' (plate appearances, default upstream) or 'bip' (balls in play)." }
+      - { name: position, in: query, type: string, description: "Optional defensive position filter (e.g. 'C', '1B', '2B', '3B', 'SS', 'OF', 'DH'); omit for all positions." }
+      - { name: team, in: query, type: string, description: "Optional MLB team abbreviation filter (e.g. 'NYY', 'LAD', 'CHC'); omit for all clubs." }
+      - { name: csv, in: query, type: string, default: "true", description: "Leave as 'true' so Baseball Savant serves CSV (decoded to JSON rows by the engine) instead of an HTML page." }
+    response_hint: "[{\"last_name, first_name\", player_id, year, pa, bip, ba, est_ba, est_ba_minus_ba_diff, slg, est_slg, est_slg_minus_slg_diff, woba, est_woba, est_woba_minus_woba_diff}] (~35 KB for qualified batters). player_id is the MLBAM personId matching mlb_player. Note: *_minus_*_diff columns hold actual minus expected (ba - est_ba). All values are strings."
+    examples:
+      - description: "2025 qualified MLB batters expected statistics (xBA, xSLG, xwOBA)"
+        params: {type: batter, year: 2025, min: q, csv: "true"}
+
+  - name: baseballsavant_exit_velo_barrels
+    group: baseballsavant.statcast
+    capabilities: [stats.advanced_metrics, stats.player_season, stats.leaders_season]
+    summary: "Statcast batted-ball quality leaderboard: exit velocity (avg/max/EV50), launch angle, sweet-spot%, hard-hit% (95+ mph), barrels, and batted-ball distance."
+    base: default
+    path: /statcast
+    auth: default
+    response_format: csv
+    params:
+      - { name: type, in: query, type: string, default: batter, enum: [batter, pitcher], description: "Evaluate 'batter' (batted balls hit) or 'pitcher' (batted balls allowed)." }
+      - { name: year, in: query, type: integer, default: 2025, description: "MLB season year (Statcast era: 2015 onward), e.g. 2025." }
+      - { name: min, in: query, type: string, default: q, description: "Minimum batted-ball events (BBE): 'q' for qualified players, or an integer string like '25', '50', '100'." }
+      - { name: position, in: query, type: string, description: "Optional defensive position filter (e.g. 'C', '1B', '2B', '3B', 'SS', 'OF', 'DH'); omit for all positions." }
+      - { name: team, in: query, type: string, description: "Optional MLB team abbreviation filter (e.g. 'NYY', 'LAD', 'CHC'); omit for all clubs." }
+      - { name: csv, in: query, type: string, default: "true", description: "Leave as 'true' so Baseball Savant serves CSV (decoded to JSON rows by the engine) instead of an HTML page." }
+    response_hint: "[{\"last_name, first_name\", player_id, attempts, avg_hit_angle, anglesweetspotpercent, max_hit_speed, avg_hit_speed, ev50, fbld, gb, max_distance, avg_distance, avg_hr_distance, ev95plus, ev95percent, barrels, brl_percent, brl_pa}] (~30 KB for qualified batters). Speeds in mph, angles in degrees, distances in feet, percentages on 0-100 scale. All values are strings."
+    examples:
+      - description: "2025 qualified MLB batters exit velocity and barrels"
+        params: {type: batter, year: 2025, min: q, csv: "true"}
+
+  - name: baseballsavant_pitch_arsenal
+    group: baseballsavant.statcast
+    capabilities: [stats.advanced_metrics, stats.player_season]
+    summary: "Statcast pitch-arsenal stats per (player, pitch_type): run value per 100 pitches, usage%, whiff%, strikeout%, put-away%, hard-hit%, and expected batting metrics."
+    base: default
+    path: /pitch-arsenal-stats
+    auth: default
+    response_format: csv
+    params:
+      - { name: type, in: query, type: string, default: pitcher, enum: [pitcher, batter], description: "'pitcher' (arsenal thrown, default) or 'batter' (performance against each pitch type)." }
+      - { name: year, in: query, type: integer, default: 2025, description: "MLB season year (2015 onward), e.g. 2025." }
+      - { name: min, in: query, type: string, default: "10", description: "Minimum plate appearances ending on that pitch type (e.g. '10', '25', '50', '100'). Higher values reduce the ~370 KB payload." }
+      - { name: pitchType, in: query, type: string, description: "Optional pitch-type code filter: 'FF' (4-seam), 'SI' (sinker), 'FC' (cutter), 'SL' (slider), 'ST' (sweeper), 'CU' (curveball), 'CH' (changeup), 'FS' (splitter)." }
+      - { name: team, in: query, type: string, description: "Optional MLB team abbreviation filter (e.g. 'CHC', 'NYY', 'LAD'); omit for all clubs." }
+      - { name: csv, in: query, type: string, default: "true", description: "Leave as 'true' so Baseball Savant serves CSV (decoded to JSON rows by the engine) instead of an HTML page." }
+    response_hint: "[{\"last_name, first_name\", player_id, team_name_alt, pitch_type, pitch_name, run_value_per_100, run_value, pitches, pitch_usage, pa, ba, slg, woba, whiff_percent, k_percent, put_away, est_ba, est_slg, est_woba, hard_hit_percent}] (~370 KB / ~2,750 rows at min=10; one row per player-pitch pair). Percentages on 0-100 scale. All values are strings."
+    examples:
+      - description: "2025 MLB pitcher pitch-arsenal statistics (min 10 PA per pitch)"
+        params: {type: pitcher, year: 2025, min: "10", csv: "true"}
+
+  - name: baseballsavant_outs_above_average
+    group: baseballsavant.statcast
+    capabilities: [stats.advanced_metrics, stats.player_season, stats.leaders_season]
+    summary: "Statcast Outs Above Average (OAA) and Fielding Runs Prevented leaderboard with directional range splits (in-front, back, 1B/3B line) and batter-handedness splits."
+    base: default
+    path: /outs_above_average
+    auth: default
+    response_format: csv
+    params:
+      - { name: type, in: query, type: string, default: Fielder, enum: [Fielder, Pitcher, Team], description: "Grouping level — must be capitalized: 'Fielder' (default, individual defenders), 'Pitcher' (defense behind a pitcher), or 'Team'." }
+      - { name: startYear, in: query, type: integer, default: 2025, description: "First MLB season year in the range (OF from 2016 onward, IF from 2020 onward), e.g. 2025." }
+      - { name: endYear, in: query, type: integer, default: 2025, description: "Final MLB season year in the range inclusive (set equal to startYear for a single season), e.g. 2025." }
+      - { name: min, in: query, type: string, default: q, description: "Minimum fielding attempts: 'q' for qualified fielders, or an integer string like '10', '25', '50'." }
+      - { name: pos, in: query, type: string, description: "Optional defensive position filter (e.g. 'SS', 'CF', '2B', '3B', '1B', 'LF', 'RF', 'OF', 'IF'); omit for all positions." }
+      - { name: team, in: query, type: string, description: "Optional MLB team filter; omit for all clubs." }
+      - { name: csv, in: query, type: string, default: "true", description: "Leave as 'true' so Baseball Savant serves CSV (decoded to JSON rows by the engine) instead of an HTML page." }
+    response_hint: "[{\"last_name, first_name\", player_id, display_team_name, year, primary_pos_formatted, fielding_runs_prevented, outs_above_average, outs_above_average_infront, outs_above_average_lateral_toward3bline, outs_above_average_lateral_toward1bline, outs_above_average_behind, outs_above_average_rhh, outs_above_average_lhh, actual_success_rate_formatted, adj_estimated_success_rate_formatted, …}] (~23 KB). display_team_name is the club nickname (e.g. 'Nationals'); *_formatted success rates include a trailing '%'; all values are strings."
+    examples:
+      - description: "2025 qualified MLB fielders Outs Above Average"
+        params: {type: Fielder, startYear: 2025, endYear: 2025, min: q, csv: "true"}
+
+  - name: baseballsavant_sprint_speed
+    group: baseballsavant.statcast
+    capabilities: [stats.advanced_metrics, stats.player_season, stats.leaders_season]
+    summary: "Statcast sprint speed leaderboard (ft/sec), home-to-first times (seconds), bolts (30+ ft/sec runs), and competitive running opportunities for MLB players."
+    base: default
+    path: /sprint_speed
+    auth: default
+    response_format: csv
+    params:
+      - { name: year, in: query, type: integer, default: 2025, description: "MLB season year (Statcast sprint speed available from 2015 onward), e.g. 2025." }
+      - { name: min, in: query, type: string, default: "10", description: "Minimum competitive running opportunities (default '10'; also accepts '0', '25', '50', '100')." }
+      - { name: position, in: query, type: string, description: "Optional defensive position filter (e.g. 'CF', 'SS', 'C', 'OF'); omit for all positions." }
+      - { name: team, in: query, type: string, description: "Optional MLB team abbreviation filter (e.g. 'TEX', 'NYY', 'LAD'); omit for all clubs." }
+      - { name: csv, in: query, type: string, default: "true", description: "Leave as 'true' so Baseball Savant serves CSV (decoded to JSON rows by the engine) instead of an HTML page." }
+    response_hint: "[{\"last_name, first_name\", player_id, team_id, team, position, age, competitive_runs, bolts, hp_to_1b, sprint_speed}] (~36 KB, ~560 rows). sprint_speed is feet/second (MLB avg ~27.0; bolts = runs >= 30.0 ft/s); hp_to_1b is seconds; team_id matches mlb_teams. All values are strings."
+    examples:
+      - description: "2025 MLB sprint speed leaders (min 10 competitive runs)"
+        params: {year: 2025, min: "10", csv: "true"}
+
+  - name: baseballsavant_percentile_rankings
+    group: baseballsavant.statcast
+    capabilities: [stats.advanced_metrics, stats.player_season]
+    summary: "Statcast 1-100 percentile rankings across expected hitting/pitching, exit velocity, barrel%, whiff%, chase%, sprint speed, arm strength, OAA, and bat speed."
+    base: default
+    path: /percentile-rankings
+    auth: default
+    response_format: csv
+    params:
+      - { name: type, in: query, type: string, default: batter, enum: [batter, pitcher], description: "Player role: 'batter' (hitting, bat-tracking, baserunning, fielding percentiles) or 'pitcher' (pitching velocity, expected stats, whiff/walk percentiles)." }
+      - { name: year, in: query, type: integer, default: 2025, description: "MLB season year (2015 onward; bat_speed/squared_up_rate/swing_length added in 2024+), e.g. 2025." }
+      - { name: position, in: query, type: string, description: "Optional defensive position filter (e.g. 'C', 'SS', 'OF'); omit for all positions." }
+      - { name: team, in: query, type: string, description: "Optional MLB team abbreviation filter (e.g. 'NYY', 'LAD'); omit for all clubs." }
+      - { name: csv, in: query, type: string, default: "true", description: "Leave as 'true' so Baseball Savant serves CSV (decoded to JSON rows by the engine) instead of an HTML page." }
+    response_hint: "[{player_name, player_id, year, xwoba, xba, xslg, xiso, xobp, brl, brl_percent, exit_velocity, max_ev, hard_hit_percent, k_percent, bb_percent, whiff_percent, chase_percent, arm_strength, sprint_speed, oaa, bat_speed, squared_up_rate, swing_length}] (~44 KB for batters; pitcher columns differ). Note first column is player_name (not 'last_name, first_name'), values are 1-100 percentiles (higher = better), and unqualified metrics are empty strings ''."
+    examples:
+      - description: "2025 MLB batter Statcast percentile rankings"
+        params: {type: batter, year: 2025, csv: "true"}

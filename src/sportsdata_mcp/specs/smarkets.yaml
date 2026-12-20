@@ -1,0 +1,130 @@
+spec_version: 1
+
+# Smarkets Exchange (api.smarkets.com/v3) — UK/EU peer-to-peer betting and
+# prediction-market exchange exposing a public, keyless REST v3 read surface for
+# events, popular sport shortcuts, markets, outcome contracts, live order-book quotes,
+# and traded volumes. Verified live 2026-12-20.
+#
+# CRITICAL QUIRKS TO KNOW BEFORE CALLING:
+#   1. PROBABILITY BASIS-POINT PRICING: Smarkets quotes are NOT decimal or American
+#      odds. `price` is an integer in BASIS POINTS of implied probability (0-10000):
+#      `2174` = 21.74% implied probability = decimal odds `10000 / 2174 = 4.60`.
+#      `offers` are resting prices available to BACK (buy); `bids` are resting prices
+#      available to LAY (sell).
+#   2. QUANTITY UNITS: `quantity` is in 1/10000ths of currency PAYOUT (divide by 10000
+#      for £/€ payout; e.g. `4139834` = 413.9834 currency units of payout).
+#   3. NO `?limit=` ON `/markets/`: Smarkets returns HTTP 400 (`Unknown query string
+#      properties: limit`) if you pass `limit` to `/events/{event_id}/markets/`.
+#   4. TRAILING SLASHES: Every v3 route ends with a trailing `/`.
+#   5. EVENT HIERARCHY: `/events/` mixes non-bettable parent category nodes
+#      (`bettable: false`, e.g. `/sport/cycling`) with bettable match/outright nodes
+#      (`bettable: true`). Use `smarkets_popular_events` for instant high-liquidity
+#      match ids.
+#
+# Trading, session, and account endpoints (`/v3/sessions/`, `/v3/orders/`) stay out of
+# scope (repo-wide read-only invariant).
+
+provider:
+  id: smarkets
+  display_name: "Smarkets Exchange (api.smarkets.com/v3, betting & prediction exchange)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/Smarkets.md"
+  requires_user_key: false
+  shapes_verified: true
+  base_urls:
+    default: https://api.smarkets.com/v3
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+  auth:
+    default:
+      type: none
+  defaults:
+    rate_limit_rps: 4
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── smarkets.exchange — discovery, markets, contracts, quotes, volume ─
+  - name: smarkets_events
+    group: smarkets.exchange
+    capabilities: [sport.competition_screen, sport.in_play, prediction.events_list]
+    summary: "Paginated Smarkets exchange events tree (sports, competitions, upcoming/live matches, and prediction markets) with bettable flags and parent links."
+    base: default
+    path: /events/
+    auth: default
+    params:
+      - { name: state, in: query, type: string, default: "upcoming", enum: ["new", "upcoming", "live", "ended", "settled", "cancelled", "suspended"], description: "Event lifecycle state filter (defaults to 'upcoming'; pass 'live' for in-play events)." }
+      - { name: type, in: query, type: string, description: "Optional Smarkets event type filter (e.g. 'football_match', 'basketball_match', 'tennis_match', 'american_football_match', 'ice_hockey_match', 'baseball_match', 'horseracing_race')." }
+      - { name: parent_id, in: query, type: string, description: "Optional parent event id to walk down the sport -> competition -> match hierarchy." }
+      - { name: inplay_enabled, in: query, type: boolean, description: "Filter by whether in-play exchange trading is enabled on the event." }
+      - { name: with_upcoming_events, in: query, type: boolean, description: "When true, restrict category nodes to those containing upcoming child events." }
+      - { name: sort, in: query, type: string, description: "Sort order, e.g. 'id', 'start_datetime,id', or 'display_order,id'." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Maximum number of events to return per page (1-1000)." }
+      - { name: pagination_last_id, in: query, type: string, description: "Cursor id from `pagination.next_page` for fetching subsequent pages." }
+    response_hint: "{events:[{id, name, short_name, slug, full_slug, parent_id, type, state, bettable, bet_allowed, inplay_enabled, hidden, display_order, start_date, start_datetime, end_date, description, special_rules, created, modified}], pagination:{next_page}}  — parent category rows have `bettable: false`; pass `bettable: true` event ids (or ids from smarkets_popular_events) to smarkets_event_markets"
+    examples:
+      - description: "First 5 upcoming events on Smarkets"
+        params: { state: "upcoming", limit: 5 }
+
+  - name: smarkets_popular_events
+    group: smarkets.exchange
+    capabilities: [sport.competition_screen]
+    summary: "Most popular active Smarkets event ids for one sport slug — the fastest shortcut to high-liquidity bettable fixtures without walking the event tree."
+    base: default
+    path: /popular/event_ids/sport/{sport}/
+    auth: default
+    params:
+      - { name: sport, in: path, type: string, required: true, description: "Smarkets sport slug, e.g. 'football', 'tennis', 'basketball', 'american-football', 'baseball', 'ice-hockey', 'horse-racing', 'cricket', 'golf', 'mma', 'rugby-union'." }
+    response_hint: "{popular_event_ids:['45487640', '45487633', …]}  — string event ids ready to pass directly into smarkets_event_markets"
+    examples:
+      - description: "Most popular football events on Smarkets"
+        params: { sport: "football" }
+
+  - name: smarkets_event_markets
+    group: smarkets.exchange
+    capabilities: [sport.event_markets, prediction.markets_list]
+    summary: "All exchange markets (winner, handicap, totals, outrights) for a Smarkets event — returns market ids for contracts, quotes, and volumes."
+    base: default
+    path: /events/{event_id}/markets/
+    auth: default
+    params:
+      - { name: event_id, in: path, type: string, required: true, description: "Smarkets string event id from smarkets_popular_events or a `bettable: true` row in smarkets_events (comma-separated batch ids also work)." }
+    response_hint: "{markets:[{id, name, event_id, market_type:{name, param}, state, bet_delay, complete, display_order, hidden, inplay_enabled, slug, winner_count}]}  — pass `markets[].id` into smarkets_market_contracts, smarkets_market_quotes, and smarkets_market_volumes (note: Smarkets rejects `?limit=` on this route)"
+
+  - name: smarkets_market_contracts
+    group: smarkets.exchange
+    capabilities: [sport.event_markets]
+    summary: "All outcome contracts (runners/selections) for a Smarkets market, mapping each numeric contract id to its human-readable name and contract_type."
+    base: default
+    path: /markets/{market_id}/contracts/
+    auth: default
+    params:
+      - { name: market_id, in: path, type: string, required: true, description: "Smarkets string market id from smarkets_event_markets (comma-separated batch ids also work)." }
+    response_hint: "{contracts:[{id, name, market_id, competitor_id, contract_type:{name:'HOME'|'DRAW'|'AWAY'|…}, display_order, hidden, slug, state_or_outcome}]}  — join `contracts[].id` against the top-level contract_id keys returned by smarkets_market_quotes"
+
+  - name: smarkets_market_quotes
+    group: smarkets.exchange
+    capabilities: [sport.prices, prediction.market_prices]
+    summary: "Live bid/offer order book for every contract in a Smarkets market — prices are implied-probability BASIS POINTS (0-10000) and quantities are 1/10000ths of currency payout."
+    base: default
+    path: /markets/{market_id}/quotes/
+    auth: default
+    params:
+      - { name: market_id, in: path, type: string, required: true, description: "Smarkets string market id from smarkets_event_markets (comma-separated batch ids also work)." }
+    response_hint: "{'<contract_id>':{bids:[{price:2174, quantity:4139834}], offers:[{price:3226, quantity:1328609}]}}  — CRITICAL UNITS: top-level object keyed by contract_id string (look up names via smarkets_market_contracts). `price` is BASIS POINTS of implied probability (0-10000): 2174 = 21.74% implied prob = decimal odds 10000 / 2174 = 4.60; `offers` are prices available to BACK (buy), `bids` are prices available to LAY (sell). `quantity` is in 1/10000ths of currency payout (divide by 10000 for £/€ payout, e.g. 4139834 = 413.9834 payout; backer stake = payout * price / 10000)."
+
+  - name: smarkets_market_volumes
+    group: smarkets.exchange
+    # Deliberately untagged. Aggregate traded exchange volume for a Smarkets market
+    # (neither live prices nor a trade tape); no cross-provider capability matches
+    # volume-only queries.
+    capabilities: []
+    summary: "Cumulative traded exchange volume (`volume` and `double_stake_volume`) for one Smarkets market."
+    base: default
+    path: /markets/{market_id}/volumes/
+    auth: default
+    params:
+      - { name: market_id, in: path, type: string, required: true, description: "Smarkets string market id from smarkets_event_markets (comma-separated batch ids also work)." }
+    response_hint: "{volumes:[{market_id, volume, double_stake_volume}]}  — cumulative matched volume for the market (`volume` = single-side payout volume; `double_stake_volume` = combined stakes matched across both sides)"

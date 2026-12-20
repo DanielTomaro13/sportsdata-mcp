@@ -1,0 +1,132 @@
+spec_version: 1
+
+# World Rugby (world.rugby) — the official PulseLive REST API behind world.rugby
+# (`api.wr-rims-prod.pulselive.com/rugby/v3`). Keyless, public, global, not geo-blocked.
+#
+# HEADER GATE: Requests MUST send browser-style `Origin: https://www.world.rugby`,
+# `Referer: https://www.world.rugby/`, `Accept: application/json`, and a Chrome
+# `User-Agent`. Calling without Origin/Referer can be rejected at the edge.
+#
+# WHY THIS EXISTS: The catalogue's official governing-body rugby union & sevens source —
+# live and historical World Rugby Men's (mru, 114 nations) and Women's (wru, 72 nations)
+# world rankings with rating points, plus paginated international/domestic matches,
+# match-centre summaries (team lists, scoring, disciplinary, officials, MOTM), events,
+# and teams.
+#
+# SHAPES TO KNOW:
+#   * Rankings (`/rankings/{type}`) return `{label, entries:[{team:{id, name,
+#     abbreviation, countryCode}, pts, pos, previousPts, previousPos}], effective}`.
+#   * Collection endpoints (`/match`, `/event`, `/team`) use PulseLive's 0-based
+#     `{pageInfo:{page, numPages, pageSize, numEntries}, content:[…]}` envelope.
+#   * `/team` nests display names inside `naming:[{from, until, name, abbr}]` instead
+#     of top-level `name`/`abbreviation` (unlike `/rankings/{type}`).
+#   * Entity IDs are strings — older records use numeric strings ("42" = France), while
+#     newer records use UUIDs (alongside `altId`, which is always a UUID).
+#
+# Probed live 2026-12-20: rankings (mru, wru, historical date), match list, match
+# summary, event catalogue, and team directory all 200.
+
+provider:
+  id: worldrugby
+  display_name: "World Rugby (world.rugby — official PulseLive API)"
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/WorldRugby.md"
+  base_urls:
+    default: https://api.wr-rims-prod.pulselive.com/rugby/v3
+  default_headers:
+    Origin: "https://www.world.rugby"
+    Referer: "https://www.world.rugby/"
+    User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    Accept: "application/json"
+  auth:
+    default:
+      type: none
+  requires_user_key: false
+  shapes_verified: true
+  defaults:
+    rate_limit_rps: 4
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 0.5
+
+endpoints:
+  # ─── worldrugby.rugby ─────────────────────────────────────────────────
+  - name: worldrugby_rankings
+    group: worldrugby.rugby
+    capabilities: [sport.rankings]
+    summary: "Official World Rugby world rankings for Men's (mru) or Women's (wru) Rugby Union — current or historical as of any YYYY-MM-DD date, with rating points and rank movement."
+    base: default
+    path: /rankings/{type}
+    auth: default
+    params:
+      - { name: type, in: path, type: string, required: true, enum: [mru, wru], description: "Rugby Union rankings table: 'mru' for Men's Rugby Union (114 nations) or 'wru' for Women's Rugby Union (72 nations)." }
+      - { name: date, in: query, type: string, description: "Optional historical snapshot date in YYYY-MM-DD format (e.g. '2024-11-01'). Omit for the latest published rankings." }
+    response_hint: "{label:'Mens Rugby Union'|'Womens Rugby Union', entries:[{team:{id, altId, name, abbreviation, countryCode, annotations, metadata}, pts, pos, previousPts, previousPos}], effective:{label, millis, gmtOffset}}  — flat team.name/abbreviation here (unlike worldrugby_teams)"
+    examples:
+      - description: "Current Men's Rugby Union world rankings"
+        params: { type: mru }
+      - description: "Historical Men's Rugby Union rankings as of 2024-11-01"
+        params: { type: mru, date: "2024-11-01" }
+
+  - name: worldrugby_matches
+    group: worldrugby.rugby
+    capabilities: [sport.fixtures_by_date, sport.match_score]
+    summary: "Paginated World Rugby fixtures and results across internationals, domestic leagues, and sevens, filterable by kickoff date range (startDate/endDate)."
+    base: default
+    path: /match
+    auth: default
+    params:
+      - { name: startDate, in: query, type: string, description: "Window start date in YYYY-MM-DD format (e.g. '2024-11-01'). Omit for no lower bound." }
+      - { name: endDate, in: query, type: string, description: "Window end date in YYYY-MM-DD format (e.g. '2024-11-30'). Omit for no upper bound." }
+      - { name: pageSize, in: query, type: integer, default: 20, description: "Matches per page (0-based paging via page)." }
+      - { name: page, in: query, type: integer, default: 0, description: "0-based page index (check pageInfo.numPages for total pages)." }
+    response_hint: "{pageInfo:{page, numPages, pageSize, numEntries}, content:[{matchId, matchAltId, description, eventPhase, eventPhaseId, venue:{id, altId, name, city, country}, time:{millis, gmtOffset, label}, attendance, teams:[home, away], scores:[homeScore, awayScore], kc, status, clock, outcome, events:[…], sport, competition, weather, rankingsWeight}]}  — take content[].matchId into worldrugby_match_summary"
+    examples:
+      - description: "World Rugby matches across a 60-day window around today"
+        params: { startDate: "{{today-30}}", endDate: "{{today+30}}", pageSize: 20, page: 0 }
+      - description: "November 2024 autumn internationals window"
+        params: { startDate: "2024-11-01", endDate: "2024-11-30", pageSize: 20, page: 0 }
+
+  - name: worldrugby_match_summary
+    group: worldrugby.rugby
+    capabilities: [sport.match_detail, sport.lineups, ref.officials]
+    summary: "Full match-centre summary for a single World Rugby fixture: match metadata, both sides' team lists, scoring breakdown, disciplinary cards, officials, man of the match, and mascots."
+    base: default
+    path: /match/{matchId}/summary
+    auth: default
+    params:
+      - { name: matchId, in: path, type: string, required: true, description: "World Rugby match id (UUID or numeric string from worldrugby_matches content[].matchId, e.g. '486c6920-46ee-4205-ae94-f75554a2b35c')." }
+    response_hint: "{match:{matchId, matchAltId, venue, time, teams, scores, status, outcome, events, competition, rankingsWeight}, teams:[{teamList, scoring, disciplinary}, {…}], officials:[…], motm, mascots}"
+    examples:
+      - description: "Match summary for a completed fixture"
+        params: { matchId: "486c6920-46ee-4205-ae94-f75554a2b35c" }
+
+  - name: worldrugby_events
+    group: worldrugby.rugby
+    capabilities: [sport.competitions_list]
+    summary: "Paginated World Rugby tournament and competition catalogue across Men's and Women's Rugby Union and Sevens, with start/end dates, status, winning team, and rankings weight."
+    base: default
+    path: /event
+    auth: default
+    params:
+      - { name: pageSize, in: query, type: integer, default: 20, description: "Events per page (0-based paging via page)." }
+      - { name: page, in: query, type: integer, default: 0, description: "0-based page index (2,400+ events total; check pageInfo.numPages)." }
+    response_hint: "{pageInfo:{page, numPages, pageSize, numEntries}, content:[{id, altId, label, sport:'mru'|'wru'|'mrs'|'wrs', start:{millis, gmtOffset, label}, end:{…}, abbr, winningTeam, eventStatus:{eventStatusID, eventStatusName}, seriesId, seriesAltId, rankingsWeight, metadata, impactPlayers, teamPerformances}]}"
+    examples:
+      - description: "First page of World Rugby events"
+        params: { pageSize: 20, page: 0 }
+
+  - name: worldrugby_teams
+    group: worldrugby.rugby
+    capabilities: [ref.teams]
+    summary: "Paginated World Rugby team directory covering national sides, clubs, and invitational teams across Union and Sevens (id, sport code, type, country, countryCode, and naming history)."
+    base: default
+    path: /team
+    auth: default
+    params:
+      - { name: pageSize, in: query, type: integer, default: 20, description: "Teams per page (0-based paging via page)." }
+      - { name: page, in: query, type: integer, default: 0, description: "0-based page index (4,700+ teams total; check pageInfo.numPages)." }
+    response_hint: "{pageInfo:{page, numPages, pageSize, numEntries}, content:[{id, altId, sport:'mru'|'wru'|'mrs'|'wrs', type:'National'|'Club'|'Invitational', country, countryCode, metadata, naming:[{from, until, name, abbr}]}]}  — display names live inside naming[], NOT top-level name"
+    examples:
+      - description: "First page of World Rugby teams"
+        params: { pageSize: 20, page: 0 }

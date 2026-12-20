@@ -3,8 +3,8 @@
   "name": "sportsdata-mcp",
   "display_name": "SportsData",
   "version": "0.33.0",
-  "description": "Live sports data and cross-book betting odds from 63 providers.",
-  "long_description": "801 tools across 63 providers: AFL, NRL, NBA, MLB, NHL, EPL, LaLiga, Serie A, F1, tennis, cricket, golf, chess and esports, alongside live prices from Sportsbet, TAB, PointsBet, BetR, Unibet, Entain, Dabble, Betfair and Pinnacle.\n\n43 of those providers need no key, no signup and no configuration \u2014 install it and everything works. The remaining providers are optional and unlock by pasting a key you get yourself; leave them blank and they simply stay hidden.",
+  "description": "Live sports data, analytics and cross-book betting odds from 88 providers.",
+  "long_description": "996 tools across 88 providers: AFL, NRL, NBA, MLB/Statcast, NHL/MoneyPuck, PWHL, NFL/nflverse, EPL, UEFA, LaLiga, Serie A, StatsBomb, World Rugby, F1/WEC, tennis, cricket, golf, chess and esports, alongside live prices from Sportsbet, TAB, PointsBet, BetR, Unibet, Entain, Dabble, Betfair, Matchbook, Smarkets, SX Bet, Pinnacle, Action Network, Kalshi, Polymarket and Manifold.\n\n66 of those providers need no key, no signup and no configuration \u2014 install it and everything works. The remaining providers are optional and unlock by pasting a key you get yourself; leave them blank and they simply stay hidden.",
   "author": {
     "name": "Daniel Tomaro",
     "url": "https://github.com/DanielTomaro13"
@@ -50,7 +50,8 @@
         "API_TENNIS_KEY": "${user_config.api_tennis_key}",
         "CRICKETDATA_API_KEY": "${user_config.cricketdata_api_key}",
         "PANDASCORE_TOKEN": "${user_config.pandascore_token}",
-        "DATAGOLF_KEY": "${user_config.datagolf_key}"
+        "DATAGOLF_KEY": "${user_config.datagolf_key}",
+        "SPORTSDATAHQ_API_KEY": "${user_config.sportsdatahq_api_key}"
       }
     }
   },
@@ -58,7 +59,7 @@
     "groups": {
       "type": "string",
       "title": "Tool groups",
-      "description": "Which tools to expose. 'free' (the default) is every provider that needs no key. Other presets: all, racing, arb, fantasy, au-books, official-stats, motorsport, esports. Provider globs (espn.*) and exclusions (all,-twitter) also work.",
+      "description": "Which tools to expose. 'free' (the default) is every provider that needs no key. Other presets: all, racing, odds, arb, fantasy, au-books, official-stats, analytics, backtest, soccer, us-sports, rugby, tennis, cricket, golf, motorsport, esports, chess, aus. Provider globs (espn.*) and exclusions (all,-twitter) also work.",
       "default": "free",
       "required": false
     },
@@ -129,6 +130,13 @@
       "type": "string",
       "title": "Data Golf key",
       "description": "Optional \u2014 fields, live models and betting markets.",
+      "sensitive": true,
+      "required": false
+    },
+    "sportsdatahq_api_key": {
+      "type": "string",
+      "title": "SportsDataHQ key",
+      "description": "Optional \u2014 schedules, standings and market lines across nine sports on one key.",
       "sensitive": true,
       "required": false
     }
