@@ -39,6 +39,7 @@ BYO = [
     "theoddsapi", "pandascore", "cfbd", "footballdataorg", "apitennis", "cricketdata",
     "apisports", "oddsapiio", "balldontlie", "sportsgameodds", "sportmonks", "sportsdataio",
     "mysportsfeeds", "isportsapi", "highlightly", "entitysport", "golfcourseapi",
+    "sportsdatahq",
 ]
 
 _GROUPS = [f"{p}.*" for p in BYO]
