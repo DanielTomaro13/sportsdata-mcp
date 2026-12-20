@@ -12,7 +12,7 @@
 
 **Ask your AI which bookmaker is paying more — and get a real answer.**
 
-Free & open source (MIT). ~864 tools across 67 providers in Claude Desktop,
+Free & open source (MIT). ~888 tools across 68 providers in Claude Desktop,
 Cursor, or any MCP client. `uvx sportsdata-mcp serve` and you're done.
 
 > **You:** Which book has the best price on Parramatta v Penrith, and how big is the spread?
@@ -53,7 +53,7 @@ Dabble, Unibet. Nothing else exposes that, and racing — thoroughbred, greyhoun
 and harness, with tote pools and exchange money — is covered to the same depth.
 
 **Also good — you want sport data anywhere in the world.** The other **729
-tools across 59 providers** are not region-locked: MLB, NBA, NFL, NHL, the
+tools across 60 providers** are not region-locked: MLB, NBA, NFL, NHL, the
 Premier League, cricket, golf, tennis, F1, UFC, fantasy (ESPN, Sleeper, FPL),
 plus Pinnacle and the Kalshi and Polymarket prediction markets. 493 of those
 need no key at all.
@@ -823,7 +823,7 @@ are out of scope. Flow: `twitter_user_by_username("AFL")` → id →
 
 ## Bring your own key
 
-Eighteen providers need a key you sign up for yourself. They are **excluded from the `free`
+Nineteen providers need a key you sign up for yourself. They are **excluded from the `free`
 preset** and from the default group set, so nothing here changes unless you opt in — set
 the environment variable and add the group.
 

@@ -5,7 +5,7 @@
 [SportsDataHQ](https://sportsdatahq.com) serves NHL, NFL, NBA, MLB, soccer, tennis, golf,
 MMA and cricket data behind one REST API. This spec carries a small, useful subset: the
 schedule, the standings (or rankings for tennis) and the market lines for each sport. The
-full catalogue has about 250 tools, including box scores, play-by-play, player props, ratings
+full catalogue has 250+ tools, including box scores, play-by-play, player props, ratings
 and projections. It is listed at [sportsdatahq.com/docs](https://sportsdatahq.com/docs)
 and is also served as a remote MCP at `https://mcp.sportsdatahq.com/mcp/<sport>`.
 
@@ -16,7 +16,12 @@ The free tier is 1,000 credits a month with no card. Sign up at
 
 ```bash
 export SPORTSDATAHQ_API_KEY=your_key_here
+sportsdata-mcp serve --groups "free,sportsdatahq.*"
 ```
+
+Groups are split per sport (`sportsdatahq.nhl`, `sportsdatahq.nfl`, `sportsdatahq.nba`,
+`sportsdatahq.mlb`, `sportsdatahq.soccer`, `sportsdatahq.tennis`, `sportsdatahq.golf`,
+`sportsdatahq.mma`, `sportsdatahq.cricket`), so you can enable only the sports you need.
 
 The key is sent as an `x-api-key` header. `Authorization: Bearer <key>` also works on the
 API, but this spec uses the header form.
@@ -35,27 +40,27 @@ variable is unset.
 | `sportsdatahq_nhl_get_schedule` | nhl | Upcoming games or matches for the next N days, or a date or range |
 | `sportsdatahq_nhl_get_standings` | nhl | Standings, by season, conference or division |
 | `sportsdatahq_nhl_get_odds` | nhl | Market lines by game or date, opening and closing |
-| `sportsdatahq_nfl_get_schedule` | nfl | Upcoming games or matches for the next N days, or a date or range |
+| `sportsdatahq_nfl_get_schedule` | nfl | Upcoming games for the next N days or a specific week |
 | `sportsdatahq_nfl_get_standings` | nfl | Standings, by season, conference or division |
-| `sportsdatahq_nfl_get_odds` | nfl | Market lines by game or date, opening and closing |
-| `sportsdatahq_nba_get_schedule` | nba | Upcoming games or matches for the next N days, or a date or range |
-| `sportsdatahq_nba_get_standings` | nba | Standings, by season, conference or division |
+| `sportsdatahq_nfl_get_odds` | nfl | Market lines by game, date or season, opening and closing |
+| `sportsdatahq_nba_get_schedule` | nba | Upcoming games for the next N days, or a date or range |
+| `sportsdatahq_nba_get_standings` | nba | Standings, by season, conference or league |
 | `sportsdatahq_nba_get_odds` | nba | Market lines by game or date, opening and closing |
-| `sportsdatahq_mlb_get_schedule` | mlb | Upcoming games or matches for the next N days, or a date or range |
-| `sportsdatahq_mlb_get_standings` | mlb | Standings, by season, conference or division |
+| `sportsdatahq_mlb_get_schedule` | mlb | Upcoming games for the next N days, or a date or range |
+| `sportsdatahq_mlb_get_standings` | mlb | Standings, by season or league |
 | `sportsdatahq_mlb_get_odds` | mlb | Market lines by game or date, opening and closing |
-| `sportsdatahq_soccer_get_schedule` | soccer | Upcoming games or matches for the next N days, or a date or range |
-| `sportsdatahq_soccer_get_standings` | soccer | Standings, by season, conference or division |
-| `sportsdatahq_soccer_get_odds` | soccer | Market lines by game or date, opening and closing |
-| `sportsdatahq_tennis_get_schedule` | tennis | Upcoming games or matches for the next N days, or a date or range |
+| `sportsdatahq_soccer_get_schedule` | soccer | Upcoming matches for the next N days, or a date or range |
+| `sportsdatahq_soccer_get_standings` | soccer | Standings, by season or league |
+| `sportsdatahq_soccer_get_odds` | soccer | Market lines by match, date or season, opening and closing |
+| `sportsdatahq_tennis_get_schedule` | tennis | Upcoming matches for the next N days, or a date or range |
 | `sportsdatahq_tennis_get_rankings` | tennis | Player rankings by season, week or date |
-| `sportsdatahq_tennis_get_odds` | tennis | Market lines by game or date, opening and closing |
-| `sportsdatahq_golf_get_schedule` | golf | Upcoming games or matches for the next N days, or a date or range |
+| `sportsdatahq_tennis_get_odds` | tennis | Market lines by match, tournament or date, opening and closing |
+| `sportsdatahq_golf_get_schedule` | golf | Upcoming tournaments for the next N days, or a date or range |
 | `sportsdatahq_golf_get_winner_odds` | golf | Tournament winner prices for the majors |
-| `sportsdatahq_mma_get_schedule` | mma | Upcoming games or matches for the next N days, or a date or range |
-| `sportsdatahq_mma_get_odds` | mma | Market lines by game or date, opening and closing |
-| `sportsdatahq_cricket_get_schedule` | cricket | Upcoming games or matches for the next N days, or a date or range |
-| `sportsdatahq_cricket_get_odds` | cricket | Market lines by game or date, opening and closing |
+| `sportsdatahq_mma_get_schedule` | mma | Upcoming cards for the next N days, or a date or range |
+| `sportsdatahq_mma_get_odds` | mma | Market lines by bout, event or date, opening and closing |
+| `sportsdatahq_cricket_get_schedule` | cricket | Upcoming matches for the next N days |
+| `sportsdatahq_cricket_get_odds` | cricket | Market lines by match, competition or date, opening and closing |
 
 Argument names and enums (for example the `league` variants such as `pwhl` or `mls`) come
 from each sport's public `tools/list`. Date range arguments `from` and `to` are exposed

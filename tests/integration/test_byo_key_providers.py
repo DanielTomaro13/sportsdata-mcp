@@ -256,3 +256,12 @@ async def test_golfcourseapi_keyless_raises(server):
     with pytest.raises(MCPToolError) as e:
         await server.call_tool("golfcourseapi_search", {"search_query": "Pebble Beach"})
     _assert_refused(e.value)
+
+
+@pytest.mark.live
+@pytest.mark.skipif(bool(os.environ.get("SPORTSDATAHQ_API_KEY")), reason="a key is set")
+async def test_sportsdatahq_keyless_raises(server):
+    """VERIFIED live 2026-12-20: HTTP 401 {"error":"Missing API key..."}."""
+    with pytest.raises(MCPToolError) as e:
+        await server.call_tool("sportsdatahq_nhl_get_schedule", {"days": 1})
+    _assert_refused(e.value, "SPORTSDATAHQ_API_KEY", "Missing API key")
