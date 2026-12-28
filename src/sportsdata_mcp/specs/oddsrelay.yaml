@@ -1,0 +1,208 @@
+spec_version: 1
+
+# OddsRelay (api.oddsrelay.io): UK and Irish bookmaker prices already matched to the exchange lay,
+# plus raw odds in 20 more regions and past odds. BYO key; the free plan needs no card.
+#
+# Auth is an `x-api-key` header. `Authorization: Bearer <key>` also works. Sign up at
+# https://oddsrelay.io and export the key as ODDSRELAY_API_KEY.
+#
+# HOW IT DIFFERS FROM `theoddsapi` AND `oddsapiio`. Those list each bookmaker's price. The matched
+# calls here put the exchange's lay price, and the money waiting at it, on the same row as the
+# bookmaker's price, with each-way and extra-place terms for British and Irish racing.
+#
+# TOKENS. A live call's price follows how much it asks for, so name sports, bookmakers and markets.
+# Past odds have one price a page, however much is on it, so ask for one large page. Add
+# `quote: true` to any odds call to get its price back instead of the odds, for free. The lookups
+# (sports, bookmakers, events, usage, status) cost nothing.
+#
+# This spec was written by OddsRelay. Every example below was run with a live key on 2026-12-24 and
+# the response hints are what came back. The flag stays `shapes_verified: false` because the project
+# itself holds no key.
+
+provider:
+  id: oddsrelay
+  display_name: "OddsRelay (matched UK & Ireland odds, raw odds in 20 more regions - BYO key)"
+  requires_user_key: true
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/OddsRelay.md"
+  shapes_verified: false
+  base_urls:
+    default: https://api.oddsrelay.io
+  default_headers:
+    User-Agent: "sportsdata-mcp (+https://github.com/DanielTomaro13/sportsdata-mcp)"
+    Accept: "application/json"
+    # Board calls answer 400 to a client that refuses gzip.
+    Accept-Encoding: "gzip"
+  auth:
+    default:
+      type: static_header
+      header: x-api-key
+      env: ODDSRELAY_API_KEY
+      # Without the key the server still starts; calls return a 401 `missing_api_key`.
+      optional: true
+  defaults:
+    rate_limit_rps: 2
+    request_timeout_seconds: 30
+    retry_statuses: [429, 500, 502, 503, 504]
+    max_retries: 2
+    retry_backoff_seconds: 1.0
+
+endpoints:
+  - name: oddsrelay_sports
+    group: oddsrelay.lookup
+    capabilities: [sport.competitions_list]
+    summary: "Sports and competitions with odds now, with the key every other tool filters on. Costs no tokens."
+    path: /v2/sports
+    params:
+      - { name: region, in: query, type: string, default: uk, description: "uk (UK & Ireland), us, ca, au, nz, za and others, or global." }
+      - { name: cursor, in: query, type: string, description: "meta.next_cursor from the last page." }
+    response_hint: "{meta:{count, next_cursor}, data:[{key:'horse_racing', group, title, description, active, has_outrights, regions, markets, competition_key}]}"
+    examples:
+      - description: "Sports in the UK and Ireland"
+        params: { region: uk }
+
+  - name: oddsrelay_bookmakers
+    group: oddsrelay.lookup
+    capabilities: []
+    summary: "The bookmakers and exchanges in one region, with the key odds calls filter on. Costs no tokens."
+    path: /v2/bookmakers
+    params:
+      - { name: region, in: query, type: string, default: uk, description: "Region code, as in oddsrelay_sports." }
+    response_hint: "{meta:{count}, data:[{key:'bet365', name, regions, is_exchange}]}"
+    examples:
+      - description: "Bookmakers in the UK and Ireland"
+        params: { region: uk }
+
+  - name: oddsrelay_events
+    group: oddsrelay.lookup
+    capabilities: [sport.fixtures_by_date]
+    summary: "Events of one sport or competition with their ids and start times, without prices. Costs no tokens."
+    path: /v2/events
+    params:
+      - { name: sport, in: query, type: string, required: true, description: "Sport or competition key from oddsrelay_sports." }
+      - { name: region, in: query, type: string, default: uk, description: "Region code." }
+      - { name: commenceTimeFrom, in: query, type: string, description: "Earliest start, ISO 8601 UTC." }
+      - { name: commenceTimeTo, in: query, type: string, description: "Latest start, ISO 8601 UTC." }
+      - { name: cursor, in: query, type: string, description: "meta.next_cursor from the last page." }
+    response_hint: "{meta:{count, next_cursor}, data:[{id:'or_evt_…', sport_key, sport_title, competition_key, commence_time, home_team, away_team, status, has_coverage}]}  Racing events carry `venue` instead of teams."
+    examples:
+      - description: "Upcoming horse races"
+        params: { sport: horse_racing, region: uk }
+
+  - name: oddsrelay_matched_odds
+    group: oddsrelay.odds
+    capabilities: [sport.prices]
+    # A live price, so the 60s response cache must not answer a second call with an old one.
+    never_cache: true
+    summary: "Bookmaker back prices with the exchange lay price and the money available beside them, for the UK and Ireland. Covers racing each-way, extra places, best odds guaranteed and 2Up football."
+    path: /v2/odds/{type}
+    params:
+      - { name: type, in: path, type: string, default: standard, enum: [standard, each-way, extra-place, bog, 2up, dutching], description: "standard: back and lay for every market matched. each-way: win and place terms with both lays. extra-place: races where a bookmaker pays more places than the exchange. bog: best odds guaranteed racing. 2up: football 2Up offers. dutching: prices covering every outcome." }
+      - { name: region, in: query, type: string, default: uk, description: "Matched odds are UK & Ireland only: uk." }
+      - { name: sports, in: query, type: string_csv, description: "Sport or competition keys. Name one, or the call returns the whole board and costs the most." }
+      - { name: bookmakers, in: query, type: string_csv, description: "Bookmaker keys, e.g. bet365,sky_bet." }
+      - { name: exchanges, in: query, type: string_csv, description: "betfair_exchange, smarkets, matchbook." }
+      - { name: markets, in: query, type: string_csv, description: "Market keys, e.g. h2h, win." }
+      - { name: quote, in: query, type: boolean, description: "true returns {cost, remaining} instead of the odds, for free." }
+    response_hint: "{meta:{processed_at, count}, data:[{event_id, sport_key, commence_time, venue | home_team+away_team, markets:[{key, outcomes:[{name, back:[{bookmaker, price, link}], lay:[{exchange, price, available, link}]}]}]}]}  On each-way and extra-place, back carries places and place_fraction and lay is {win:[…], place:[…]}."
+    examples:
+      - description: "Horse racing win prices at two bookmakers against the exchanges"
+        params: { type: standard, sports: [horse_racing], bookmakers: [bet365, sky_bet] }
+      - description: "What the same call would cost"
+        params: { type: standard, sports: [horse_racing], bookmakers: [bet365, sky_bet], quote: true }
+
+  - name: oddsrelay_raw_odds
+    group: oddsrelay.odds
+    capabilities: [sport.prices]
+    # A live price, so the 60s response cache must not answer a second call with an old one.
+    never_cache: true
+    summary: "Every bookmaker's and exchange's own prices, event by event, in the UK and Ireland or another region."
+    path: /v2/odds/raw
+    params:
+      - { name: region, in: query, type: string, default: uk, description: "Region code." }
+      - { name: sports, in: query, type: string_csv, description: "Sport or competition keys." }
+      - { name: markets, in: query, type: string_csv, description: "Market keys, e.g. h2h." }
+      - { name: bookmakers, in: query, type: string_csv, description: "Bookmaker keys from oddsrelay_bookmakers for that region." }
+      - { name: eventIds, in: query, type: string_csv, description: "Only these events." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Events a page." }
+      - { name: cursor, in: query, type: string, description: "meta.next_cursor from the last page." }
+      - { name: quote, in: query, type: boolean, description: "true returns the call's price instead of the odds, for free." }
+    response_hint: "{meta:{processed_at, count, total, next_cursor}, data:[{id, sport_key, sport_title, competition_key, commence_time, home_team, away_team, bookmakers:[{key, title, last_update, markets:[{key, outcomes:[{name, price, side}]}]}]}]}"
+    examples:
+      - description: "NBA moneyline at two US sportsbooks"
+        params: { region: us, sports: [basketball_nba], markets: [h2h], bookmakers: [draftkings_us, fanduel_us], limit: 5 }
+
+  - name: oddsrelay_event_odds
+    group: oddsrelay.odds
+    capabilities: [sport.event_markets]
+    # A live price, so the 60s response cache must not answer a second call with an old one.
+    never_cache: true
+    summary: "Every market and price we hold for one event. Large for a big match: use oddsrelay_raw_odds with eventIds and markets to read part of it."
+    path: /v2/odds/event/{id}
+    params:
+      - { name: id, in: path, type: string, required: true, description: "Event id (or_evt_…) from oddsrelay_events." }
+      - { name: region, in: query, type: string, default: uk, description: "Region code." }
+      - { name: quote, in: query, type: boolean, description: "true returns the call's price instead of the odds, for free." }
+    response_hint: "{id, sport_key, commence_time, home_team, away_team, bookmakers:[{key, title, last_update, markets:[{key, outcomes:[{name, price, side, point}]}]}]}"
+    examples:
+      - description: "One event"
+        params: { id: "<or_evt_ id from oddsrelay_events>" }
+
+  - name: oddsrelay_past_odds
+    group: oddsrelay.history
+    capabilities: []
+    summary: "The board as it stood at a moment in the past. UK & Ireland from 17 October 2026, other regions from 16 November 2026."
+    path: /v2/historical/odds/raw
+    params:
+      - { name: date, in: query, type: string, required: true, description: "The moment, ISO 8601 UTC, e.g. 2026-12-21T09:35:00Z." }
+      - { name: sports, in: query, type: string_csv, required: true, description: "A sport (horse_racing, soccer) or the start of an event's sport_key. Past odds never go by competition_key." }
+      - { name: region, in: query, type: string, default: uk, description: "Region code." }
+      - { name: bookmakers, in: query, type: string_csv, description: "Bookmaker keys." }
+      - { name: markets, in: query, type: string_csv, description: "Market keys." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Events a page, at most 250. A page has one price however many it holds." }
+      - { name: cursor, in: query, type: string, description: "meta.next_cursor from the last page." }
+      - { name: quote, in: query, type: boolean, description: "true returns the call's price instead of the odds, for free." }
+    response_hint: "The raw_odds shape, with meta.timestamp, meta.previous_timestamp and meta.next_timestamp saying which snapshot answered."
+    examples:
+      - description: "bet365's racing prices at 9:35 on 21 December"
+        params: { date: "{{today-7}}T09:35:00Z", sports: [horse_racing], bookmakers: [bet365], limit: 2 }
+
+  - name: oddsrelay_closing_odds
+    group: oddsrelay.history
+    capabilities: [stats.closing_odds]
+    summary: "First and last price before the off for a day's events, per bookmaker, with the high, the low and how often it moved."
+    path: /v2/historical/closing
+    params:
+      - { name: date, in: query, type: string, required: true, description: "The day, YYYY-MM-DD." }
+      - { name: sports, in: query, type: string_csv, required: true, description: "A sport (horse_racing, soccer) or the start of an event's sport_key. Past odds never go by competition_key." }
+      - { name: region, in: query, type: string, default: uk, description: "Region code." }
+      - { name: bookmakers, in: query, type: string_csv, description: "Bookmaker keys." }
+      - { name: markets, in: query, type: string_csv, description: "Market keys." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Events a page, at most 50. A page has one price however many it holds." }
+      - { name: cursor, in: query, type: string, description: "meta.next_cursor from the last page." }
+      - { name: quote, in: query, type: boolean, description: "true returns the call's price instead of the odds, for free." }
+    response_hint: "{meta:{date, count, next_cursor}, data:[{id, sport_key, commence_time, venue, bookmakers:[{key, markets:[{key, outcomes:[{name, open_at, open_price, close_at, close_price, high, low, moves}]}]}]}]}  An exchange's lay market (h2h_lay) fills open_lay_price and close_lay_price instead."
+    examples:
+      - description: "bet365's closing racing prices on 21 December"
+        params: { date: "{{today-7}}", sports: [horse_racing], bookmakers: [bet365], limit: 2 }
+
+  - name: oddsrelay_usage
+    group: oddsrelay.lookup
+    capabilities: []
+    summary: "Your plan, the tokens used and left, and when they reset. Costs no tokens."
+    path: /v2/usage
+    response_hint: "{plan, account:{status}, tokens:{used, remaining, limit, resets_at}, regions, key:{…}, flood_cap:{per_10s, per_min}}"
+    examples:
+      - description: "Tokens left"
+        params: {}
+
+  - name: oddsrelay_status
+    group: oddsrelay.lookup
+    capabilities: []
+    summary: "Whether each product is being served right now. Works without a key."
+    path: /v2/status
+    params:
+      - { name: region, in: query, type: string, default: uk, description: "Region code." }
+    response_hint: "{region, generated_at, products:{standard:'ok', raw:'ok', …}}"
+    examples:
+      - description: "Status in the UK and Ireland"
+        params: { region: uk }

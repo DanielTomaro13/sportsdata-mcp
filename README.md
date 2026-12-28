@@ -12,7 +12,7 @@
 
 **Ask your AI which bookmaker is paying more — and get a real answer.**
 
-Free & open source (MIT). ~996 tools across 88 providers in Claude Desktop,
+Free & open source (MIT). ~1006 tools across 89 providers in Claude Desktop,
 Cursor, or any MCP client. `uvx sportsdata-mcp serve` and you're done.
 
 > **You:** Which book has the best price on Parramatta v Penrith, and how big is the spread?
@@ -54,8 +54,8 @@ Australian books**: Sportsbet, TAB, PointsBet, BetR, Ladbrokes/Neds, Betfair,
 Dabble, Unibet. Nothing else exposes that, and racing — thoroughbred, greyhound
 and harness, with tote pools and exchange money — is covered to the same depth.
 
-**Also good — you want sport data anywhere in the world.** The other **837
-tools across 80 providers** are not region-locked: MLB + Statcast, NBA, NFL
+**Also good — you want sport data anywhere in the world.** The other **847
+tools across 81 providers** are not region-locked: MLB + Statcast, NBA, NFL
 (`nflverse`/`nfelo`), NHL + MoneyPuck, PWHL, Premier League, UEFA, LaLiga, Serie A,
 StatsBomb, American Soccer Analysis, World Rugby, cricket, golf (OWGR + Data Golf),
 tennis (WTA + ATP), F1 + WEC/IMSA, UFC, LoL Esports, fantasy (ESPN, Sleeper, FPL,
@@ -1060,7 +1060,7 @@ are out of scope. Flow: `twitter_user_by_username("AFL")` → id →
 
 ## Bring your own key
 
-Nineteen providers need a key you sign up for yourself. They are **excluded from the `free`
+Twenty providers need a key you sign up for yourself. They are **excluded from the `free`
 preset** and from the default group set, so nothing here changes unless you opt in — set
 the environment variable and add the group.
 
@@ -1081,6 +1081,7 @@ the environment variable and add the group.
 | `highlightly` | `HIGHLIGHTLY_API_KEY` | 7 | **Highlight video** across five sports — the only video surface here that isn't single-league |
 | `mysportsfeeds` | `MYSPORTSFEEDS_API_KEY` | 5 | US majors on a **free non-commercial** tier, with clean per-game player logs |
 | `sportsdatahq` | `SPORTSDATAHQ_API_KEY` | 24 | Schedules, standings and market lines for nine sports on one key (free tier, no card) |
+| `oddsrelay` | `ODDSRELAY_API_KEY` | 10 | UK and Irish bookmaker prices **matched to the exchange lay**, with each-way and extra-place terms |
 | `isportsapi` | `ISPORTS_API_KEY` | 5 | **Asian-handicap** odds across Asian books |
 | `entitysport` | `ENTITYSPORT_TOKEN` | 5 | Cricket **ball-by-ball commentary** (deeper than `cricketdata`) |
 | `golfcourseapi` | `GOLFCOURSE_API_KEY` | 2 | 30k+ golf courses with per-hole par, yardage and stroke index |
