@@ -8,6 +8,9 @@ Full history is in `git log`; this file covers what a user would notice.
 
 ## Unreleased
 
+### Fixed
+- Path parameters are validated and encoded before they are joined onto provider URLs, and declared enum values are enforced at runtime.
+
 ### Added
 - **20 new keyless sports data providers (106 tools)** — expanding the catalogue from
   67 to **88 providers (996 tools; 66 keyless in `free`)**:

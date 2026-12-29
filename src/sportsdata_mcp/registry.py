@@ -19,7 +19,7 @@ from typing import Annotated
 
 import httpx
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
 from . import dates, telemetry
 from .classify import apply_classify
@@ -30,6 +30,7 @@ from .dispatchers.templated_rest import make_templated_rest_dispatcher
 from .errors import ToolError
 from .http_client import HTTPClient
 from .licence import group_is_live
+from .path_params import interpolate_path_template
 from .project import apply_projection
 from .resources.builders import (
     register_graphql_catalog,
@@ -98,6 +99,35 @@ def _python_type(p: Param) -> type:
     return _PY_TYPES.get(p.type, str)
 
 
+def _enum_allows(p: Param, value: object) -> bool:
+    if not p.enum:
+        return True
+    if value in p.enum:
+        return True
+    # Specs sometimes declare integer enums; callers (and JSON) may send the
+    # same choice as a string. Compare on the string form as a fallback.
+    return any(str(value) == str(allowed) for allowed in p.enum)
+
+
+def _require_enum(p: Param, value: object) -> None:
+    if value is None or _enum_allows(p, value):
+        return
+    allowed = ", ".join(str(v) for v in p.enum or [])
+    raise ToolError(
+        f"invalid value for '{p.name}': {value!r}. Expected one of: {allowed}.",
+        recoverable=True,
+        code="INVALID_ENUM",
+    )
+
+
+def _enum_validator(p: Param):
+    def check(value: object) -> object:
+        _require_enum(p, value)
+        return value
+
+    return check
+
+
 def _annotated_type(p: Param):
     """The parameter's type CARRYING its description, enum and constraints.
 
@@ -108,7 +138,8 @@ def _annotated_type(p: Param):
     carefully never reach the one reader that matters.
 
     `Annotated[T, Field(description=...)]` is what pydantic reads, so the schema gains
-    `description` (and `enum`) for free.
+    `description` (and `enum`) for free. The enum is also enforced at validation time:
+    advertising the allowed values without checking them left any string able to pass.
     """
     base = _python_type(p)
     bits: list[str] = []
@@ -130,6 +161,7 @@ def _annotated_type(p: Param):
         field_kwargs["description"] = description
     if p.enum:
         field_kwargs["json_schema_extra"] = {"enum": list(p.enum)}
+        return Annotated[base, AfterValidator(_enum_validator(p)), Field(**field_kwargs)]
     return Annotated[base, Field(**field_kwargs)]
 
 
@@ -137,16 +169,18 @@ def _annotated_type(p: Param):
 
 
 def _interpolate_path(ep: Endpoint, kwargs: dict) -> str:
-    url = ep.path
+    values: dict[str, object] = {}
     for p in ep.params:
-        if p.in_ == "path":
-            value = kwargs.get(p.name)
-            if value is None:  # caller omitted it — fall back to the declared default
-                value = p.default
-            if value is None:
-                raise ToolError(f"missing required path param '{p.name}'", recoverable=True)
-            url = url.replace("{" + p.name + "}", str(value))
-    return url
+        if p.in_ != "path":
+            continue
+        value = kwargs.get(p.name)
+        if value is None:  # caller omitted it — fall back to the declared default
+            value = p.default
+        if value is None:
+            raise ToolError(f"missing required path param '{p.name}'", recoverable=True)
+        _require_enum(p, value)
+        values[p.name] = value
+    return interpolate_path_template(ep.path, values)
 
 
 def _value_for(p: Param, kwargs: dict) -> object:
@@ -187,6 +221,7 @@ def _build_query(ep: Endpoint, kwargs: dict) -> dict:
         value = _value_for(p, kwargs)
         if value is None:
             continue
+        _require_enum(p, value)
         out[p.wire_name] = _encode_query_value(p, value)
     return out
 
@@ -199,6 +234,7 @@ def _build_headers(ep: Endpoint, kwargs: dict) -> dict:
         value = _value_for(p, kwargs)
         if value is None:
             continue
+        _require_enum(p, value)
         # A `json` header carries a JSON document, not a Python repr — str() would emit
         # single-quoted pseudo-JSON the upstream rejects (ESPN's `x-fantasy-filter`).
         out[p.wire_name] = json.dumps(value, separators=(",", ":")) if p.type == "json" else str(value)
@@ -218,6 +254,7 @@ def _build_body(ep: Endpoint, kwargs: dict) -> dict | list | None:
         value = _value_for(p, kwargs)
         if value is None:
             continue
+        _require_enum(p, value)
         # A DOTTED WIRE NAME nests: `api_name: clientDetails.jurisdiction` becomes
         # {"clientDetails": {"jurisdiction": …}}. Some APIs put a required scalar two
         # levels down (TAB's pricer wants the jurisdiction inside `clientDetails`), and

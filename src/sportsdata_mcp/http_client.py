@@ -25,6 +25,7 @@ from .auth.query import StaticQueryAuthProvider
 from .config import Config
 from .errors import ToolError
 from .licence import proxy_base_for
+from .path_params import assert_safe_request_path
 from .spec import (
     AuthAFLWMCTok,
     AuthKalshiRSA,
@@ -239,17 +240,30 @@ class HTTPClient:
         auth_query: dict[str, str] = {}
         signer: KalshiRSASigner | None = None
 
+        assert_safe_request_path(url)
+
         if self._proxy_base:
             # Licensed proxy mode: the entitlement service attaches the real upstream
             # credential server-side, so we just authenticate with the licence key and
             # skip the (absent) upstream auth. `base` collapses — proxied providers have
             # a single upstream.
-            full_url = self._proxy_base.rstrip("/") + url
+            origin = self._proxy_base
+            full_url = origin.rstrip("/") + url
             if self._licence:
                 merged_headers["Authorization"] = f"Bearer {self._licence}"
             needs_auth = False
         else:
-            full_url = self._provider.base_urls[base].rstrip("/") + url
+            origin = self._provider.base_urls[base]
+            full_url = origin.rstrip("/") + url
+        joined = httpx.URL(full_url)
+        expected = httpx.URL(origin)
+        if (joined.scheme, joined.host, joined.port) != (expected.scheme, expected.host, expected.port):
+            raise ToolError(
+                "request URL left the provider host",
+                recoverable=False,
+                code="INVALID_PATH_PARAM",
+            )
+        if not self._proxy_base:
             auth_spec = self._provider.auth.get(auth_key)
             needs_auth = auth_spec is not None and not isinstance(auth_spec, AuthNone)
             if needs_auth:

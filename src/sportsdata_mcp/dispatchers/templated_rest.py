@@ -15,6 +15,7 @@ from pydantic import Field
 
 from ..errors import ToolError
 from ..http_client import HTTPClient
+from ..path_params import interpolate_path_template
 from ..spec import Dispatcher, Spec
 
 # Dispatcher parameters are defined here in Python rather than in a spec's `params:`
@@ -61,7 +62,7 @@ def make_templated_rest_dispatcher(disp: Dispatcher, spec: Spec, http: HTTPClien
                     recoverable=True,
                     code="MISSING_PATH_PARAM",
                 )
-        url = op.path.format(**path_params)
+        url = interpolate_path_template(op.path, path_params)
         # Per-op defaults underlay the caller's query_params: the model overrides
         # only the fields it cares about, the rest go up as their (often empty) default.
         merged_query = {**op.query_defaults, **(query_params or {})}
