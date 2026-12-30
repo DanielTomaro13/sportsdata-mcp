@@ -8,6 +8,8 @@ Full history is in `git log`; this file covers what a user would notice.
 
 ## Unreleased
 
+## 0.34.0 — 2026-12-30
+
 ### Fixed
 - Path parameters are validated and encoded before they are joined onto provider URLs, and declared enum values are enforced at runtime.
 
