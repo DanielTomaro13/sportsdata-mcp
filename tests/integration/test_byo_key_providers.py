@@ -40,6 +40,7 @@ BYO = [
     "apisports", "oddsapiio", "balldontlie", "sportsgameodds", "sportmonks", "sportsdataio",
     "mysportsfeeds", "isportsapi", "highlightly", "entitysport", "golfcourseapi",
     "sportsdatahq",
+    "oddsrelay",
 ]
 
 _GROUPS = [f"{p}.*" for p in BYO]

@@ -95,7 +95,8 @@ def test_never_cache_is_off_by_default(endpoints):
         assert endpoints[name][1].never_cache is False, (
             f"{name} is DISCOVERY, not a price — it should keep the cache")
 
-    expected = sorted(["entain_sgm_price", "unibet_sgm_price"] + RACING_PRICE_ENDPOINTS)
+    expected = sorted(["entain_sgm_price", "unibet_sgm_price", "oddsrelay_matched_odds",
+                       "oddsrelay_raw_odds", "oddsrelay_event_odds"] + RACING_PRICE_ENDPOINTS)
     declaring = [n for (s, e) in endpoints.values() for n in [e.name] if e.never_cache]
     assert sorted(declaring) == expected, (
         f"unexpected endpoints opting out of cache: {sorted(set(declaring) - set(expected))} "
