@@ -160,22 +160,17 @@ books via `list_tools_by_capability`:
   `betr_sgm_price` — but see the section below: Dabble contributes the LEGS, not
   a combination price.
 
-## Same game multi — the legs, not the price
+## Same game multi
 
-Dabble sells SGMs (its own site advertises "We've got SGMs! ... SGM Tracker") and
-this provider surfaces the eligible legs, but **not Dabble's combination price**.
-That is a gap in what can be observed, not a gap in Dabble's product. Verified
-live 2026-08-27.
+`dabble_sgm_price` calls `GET /same-game-multi/bet/price` with `fixtureId` and
+`marketItems`. Each leg is sent as `marketItems[i][marketId]`,
+`marketItems[i][selectionId]`, `marketItems[i][price]` and the other fields the
+app sends. The call prices a combination and does not stake. It has not been
+re-probed live from this repository. A price equal to one leg alone is not a
+multi price. HTTP 400 names an invalid combination.
 
-**Why there is no `dabble_sgm_price`.** The other Australian books were each
-solved by opening their SGM builder in a browser and recording the request it
-fires. **Dabble has no web betting UI** — dabble.com.au is a marketing site whose
-call to action is "Install Dabble Today!", and the only client that builds an SGM
-is the native app. There is no page to drive and no bundle to read. Around forty
-candidate routes were probed against a clean 404 baseline (`/sgm/price`,
-`/frontend-api/same-game-multi`, `/frontend-api/market-groups/{id}` and the
-fixture- and group-id variants); all 404. There is no swagger document, and
-`/health` is the only other 200 on the host.
+The earlier web probes (`/sgm/price`, `/frontend-api/same-game-multi`) still 404.
+The pricer lives on the app route above, not on those paths.
 
 **What the payload does tell you:**
 
@@ -196,10 +191,8 @@ fixture- and group-id variants); all 404. There is no swagger document, and
 **How to unblock it:** `docs/DABBLE-CAPTURE.md` — the step-by-step for proxying the phone
 app, and the one request worth saving.
 
-**What this means in practice.** Dabble can contribute the naive product of its
-own leg prices to a comparison; it cannot contribute its correlation-adjusted
-number, which is the only interesting one. Keep it out of SGM price comparisons
-until the pricer is captured — see `docs/SGM-AND-PLACEMENT-SCOPE.md`.
+**What this means in practice.** Use `dabble_sgm_price` for Dabble's own
+combination price. Do not substitute the product of the leg prices.
 
 ## Account, quote and placement
 
@@ -218,8 +211,8 @@ until the pricer is captured — see `docs/SGM-AND-PLACEMENT-SCOPE.md`.
 `betType` is `single`, `sgm` or `multi`. Call `dabble_validate_bet` first and
 check the echoed stake and price. The default approval gate applies to
 `dabble_place_bet`. Never retry a timeout — confirm with `dabble_pending_bets`.
-Cash-out is not exposed. Dabble still has no separate correlation pricer in this
-catalogue; the dry run is the pre-placement check.
+Cash-out execution is not exposed. `dabble_sgm_price` is the combination pricer;
+`dabble_validate_bet` is the pre-placement dry run and cannot place a bet.
 
 **The `product` tag has held through a vendor change.** It keys off Dabble's own
 `isSgmAllowed` / `isSingleAllowed` flags rather than the SGM vendor's naming,

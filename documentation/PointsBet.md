@@ -204,8 +204,9 @@ site's bot check and is not automated.
 Price a same-game multi with `pointsbet_sgm_price` before placing it. Leave
 `acceptPriceChangeStatus` as `Manual` so a moved price is refused. `comboType`
 `single` covers one selection or one SGM; `multi` is a multi across events.
-Never retry a timeout — confirm with `pointsbet_pending_bets`. Cash-out is not
-exposed. The default approval gate applies.
+Never retry a timeout — confirm with `pointsbet_pending_bets`. Cash-out
+execution is not exposed: the site path is known and the request body was not
+captured. The default approval gate applies.
 
 See [`examples/comparator-prompt.md`](../examples/comparator-prompt.md) for a
 worked cross-book odds comparison.

@@ -12,8 +12,9 @@ check. This server does not automate that login and does not bypass the check.
 Harvest a current access token from your own session.
 
 > Shapes below come from Picklebet's public Firestore reads and the site's own
-> betslip contract as captured in MarketMover notes (2026-09-09). They have
-> **not** been re-verified live from this repository's CI. Firestore answers use
+> betslip contract as captured in MarketMover notes (2026-09-09). Response shapes
+> are **unverified**: they have not been re-probed live from this repository's CI.
+> Firestore answers use
 > typed values (`stringValue`, `integerValue`, `mapValue`). Read the payload you
 > receive rather than assuming a flattened object.
 
@@ -77,7 +78,8 @@ The accept/reject verdict is also written to the user's Firestore message
 responses, which again need the Firebase ID token. The REST entry reads are the
 confirmation path this server exposes.
 
-Never retry a timed-out placement with a new correlation id. Cash-out is not
+Never retry a timed-out placement with a new correlation id.
+`picklebet_cashout_quote` reads a cash-out quote. Cash-out execution is not
 exposed.
 
 ## What this provider does not do

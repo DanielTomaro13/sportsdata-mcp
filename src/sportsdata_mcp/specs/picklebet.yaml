@@ -8,6 +8,8 @@ provider:
   id: picklebet
   display_name: "Picklebet (Australia)"
   region: [AU]
+  # Account and placement shapes come from capture notes, not a live probe here.
+  shapes_verified: false
   doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/Picklebet.md"
   base_urls:
     firestore: https://firestore.googleapis.com/v1/projects/skrilla-c517f/databases/skrilla-sydney/documents
@@ -81,7 +83,7 @@ endpoints:
     never_cache: true
     params:
       - { name: deviceId, in: header, api_name: x-deviceid, type: string, required: true, description: "Device id from your own session." }
-      - { name: bets, in: body, type: json, required: true, description: "{one: {selections: [{outcomeIds: [outcomeId, …]}]}}. Outcome ids from the market document." }
+      - { name: bets, in: body, type: json, required: true, description: "The bets object only: {one: {selections: [{outcomeIds: [outcomeId, …]}]}}. The tool sends it as {bets: ...}. Outcome ids from the market document." }
     response_hint: "{bets:{one:{odds}}}. odds 0 or an errors entry means the combination was not priced. 403 means the session is missing."
 
   - name: picklebet_cashout_quote

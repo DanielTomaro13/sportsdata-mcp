@@ -7,6 +7,8 @@ provider:
   id: palmerbet
   display_name: "Palmerbet (Australia)"
   region: [AU]
+  # Account and placement shapes come from capture notes, not a live probe here.
+  shapes_verified: false
   doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/Palmerbet.md"
   base_urls:
     fixtures: https://fixture.palmerbet.online

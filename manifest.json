@@ -4,7 +4,7 @@
   "display_name": "SportsData",
   "version": "0.35.0",
   "description": "Live sports data, analytics and cross-book betting odds from 91 providers.",
-  "long_description": "1064 tools across 91 providers: AFL, NRL, NBA, MLB/Statcast, NHL/MoneyPuck, PWHL, NFL/nflverse, EPL, UEFA, LaLiga, Serie A, StatsBomb, World Rugby, F1/WEC, tennis, cricket, golf, chess and esports, alongside live prices from Sportsbet, TAB, PointsBet, BetR, Unibet, Entain, Dabble, Betfair, Matchbook, Smarkets, SX Bet, Pinnacle, Action Network, Kalshi, Polymarket and Manifold.\n\n66 of those providers need no key, no signup and no configuration \u2014 install it and everything works. The remaining providers are optional and unlock by pasting a key you get yourself; leave them blank and they simply stay hidden.",
+  "long_description": "1064 tools across 91 providers: AFL, NRL, NBA, MLB/Statcast, NHL/MoneyPuck, PWHL, NFL/nflverse, EPL, UEFA, LaLiga, Serie A, StatsBomb, World Rugby, F1/WEC, tennis, cricket, golf, chess and esports, alongside live prices from Sportsbet, TAB, PointsBet, BetR, Unibet, Entain, Dabble, Betfair, Matchbook, Smarkets, SX Bet, Pinnacle, Action Network, Kalshi, Polymarket and Manifold.\n\n68 of those providers need no key, no signup and no configuration \u2014 install it and everything works. The remaining providers are optional and unlock by pasting a key you get yourself; leave them blank and they simply stay hidden.",
   "author": {
     "name": "Daniel Tomaro",
     "url": "https://github.com/DanielTomaro13"

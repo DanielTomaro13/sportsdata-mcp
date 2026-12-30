@@ -196,4 +196,5 @@ Login itself is Turnstile-protected and is not automated.
 approval gate applies: the first call does not reach BetR until the user approves.
 Send the confirmed price in `FixedWin` or `FixedPlace`. A same-game multi goes in
 `SameGameMultis`; a multi goes in `Multis`. ErrorNo 2103 means the price moved.
-Never retry a timeout — confirm with `betr_bet_history`. Cash-out is not exposed.
+Never retry a timeout — confirm with `betr_bet_history`. `betr_cashout_quote`
+reads a cash-out value. Cash-out execution is not exposed.

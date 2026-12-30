@@ -12,9 +12,9 @@ not collect a password. Harvest a current access token from your own logged-in
 session and put it in the environment.
 
 > Shapes below were taken from Palmerbet's own client traffic as documented by
-> the MarketMover capture notes (2026-09-08) and have **not** been re-verified
-> live from this repository's CI. Treat field names as the contract to inspect,
-> and read the payload you actually receive.
+> the MarketMover capture notes (2026-09-08). Response shapes are **unverified**
+> here: they have not been re-probed live from this repository's CI. Treat field
+> names as the contract to inspect, and read the payload you actually receive.
 
 ## Hosts
 
@@ -22,7 +22,7 @@ session and put it in the environment.
 |---|---|
 | `fixture.palmerbet.online` | Meetings, races, markets, prices. No login. |
 | `accounting-03.palmerbet.online` | Balance, bet history, placement, bet status. Bearer token. |
-| `pricing.palmerbet.online:9698` | Certified / same-race-multi price. Bearer token. |
+| `pricing.palmerbet.online:9698` | Combination price. The sports same-game pricer answers without a login. The racing certified price uses the bearer token. |
 
 Every call carries `channel=website`. The fixture host has a daily quota; a 429
 means stop polling, do not retry in a loop.
@@ -75,7 +75,8 @@ with status `Processing`. Read `palmerbet_bet_status` until the status is
 only then place again.
 
 Never retry a timed-out placement. Read the bet back by id. Cash-out is not
-exposed.
+exposed: the client notes name a cash-out price change, and no cash-out request
+was captured.
 
 Minimum stake is not published as a hard floor in the client notes; start from
 the book's own refusal rather than assuming a dollar minimum.
