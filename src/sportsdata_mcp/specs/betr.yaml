@@ -27,6 +27,15 @@ provider:
   auth:
     default:
       type: none
+    # Session id harvested from the user's own BetR login (the site's /auth response
+    # field SessionId). Sent as X-ss-id. Login itself is Turnstile-protected and is
+    # not automated here — the user supplies the session.
+    account:
+      type: static_header
+      header: X-ss-id
+      env: BETR_SESSION_ID
+      optional: true
+      required_for_access: true
   # The SGM pricer refuses in HTTP 200: {"Price":0,"ErrorNo":4527,"Message":"..."}.
   # `Price: 0` is the reason this is declared — it sits in the field a caller asked for,
   # so a refusal reads as a quote of zero rather than as a refusal. Presence mode is
@@ -273,3 +282,74 @@ endpoints:
     path: /PopularMarketLinks
     auth: default
     response_hint: "{Items:[{PopularMarketName, EventTypeId, EventType, MasterEventId, CategoryId}]}"
+
+  # ─── betr.account / betr.write — the user's own BetR account ───────────
+  - name: betr_balance
+    group: betr.account
+    capabilities: []
+    summary: "Your BetR account balance, free-bet balance and pending bet count. Needs BETR_SESSION_ID."
+    base: default
+    path: /UserHeaderV2
+    auth: account
+    response_hint: "{Balance, FreeBetBalance, Username, PendingBetCount, ClientId}"
+
+  - name: betr_open_bets
+    group: betr.account
+    capabilities: []
+    method: POST
+    read_only: true
+    summary: "Your open BetR bets. Needs BETR_SESSION_ID."
+    base: default
+    path: /BettingHistory
+    auth: account
+    params:
+      - { name: Criteria, in: body, type: json, required: true, description: "History filter with IncludesPending true." }
+    response_hint: "{Items:[…]} pending bets. Confirm stake and price."
+
+  - name: betr_cashout_quote
+    group: betr.account
+    capabilities: [sport.cash_out]
+    method: POST
+    read_only: true
+    summary: "BetR cash-out value for a bet. Read only — this tool does not cash out. Needs BETR_SESSION_ID."
+    base: default
+    path: /CashOutBetValue
+    auth: account
+    params:
+      - { name: body, in: body, type: object, required: true, description: "The cash-out value request the site sends for one bet. Quoting does not move money." }
+    response_hint: "Cash-out value for the named bet. This call does not cash the bet out."
+
+  - name: betr_bet_history
+    group: betr.account
+    capabilities: []
+    method: POST
+    read_only: true
+    summary: "Your BetR bets. Use this to confirm a placement and to read settlement. Needs BETR_SESSION_ID."
+    base: default
+    path: /BettingHistory
+    auth: account
+    params:
+      - { name: Criteria, in: body, type: json, required: true, description: 'History filter the site sends: {StartDate, EndDate, IncludesAll, IncludesPending, IncludesResulted, IncludesWin, IncludesLose, PageNumber, Sort: "D-DESC"}. Dates are TODAY or DD/MM/YYYY.' }
+    response_hint: "{Items:[{BetId, TicketNumber, DisplayStatus, TotalStake, TotalPayout, OutcomeName, Venue, RaceNumber}], TotalCount}. Confirm stake and price from the row, not merely that a bet exists."
+
+  - name: betr_place_bet
+    group: betr.write
+    capabilities: []
+    method: POST
+    summary: "PLACE A REAL BET WITH REAL MONEY on your own BetR account. Irreversible. Re-read the card price first and send that price in FixedWin or FixedPlace. SameGameMultis / Multis on the slip are how SGM and multi bets are placed."
+    base: default
+    path: /SubmitBetslip
+    auth: account
+    params:
+      - { name: betSlip, in: body, type: json, required: true, description: 'The slip: {SingleBets:[{IsConfirmed:true, IsFinalised:false, Guid, EventId, EventTypeId, MarketType: WIN|PLC, DividendType:"FIXED", OutcomeId, Stake, EventName, OutcomeName, FixedWin, FixedPlace, FixedMarketId, MasterEventId}], Multis:[], SameGameMultis:[], SameRaceMultis:[], ExoticBets:[]}. Stake is dollars. FixedWin/FixedPlace is the confirmed price. A same-game multi goes in SameGameMultis, a multi-game multi in Multis.' }
+    response_hint: "{Status, SingleBets:[{ErrorNo, TicketNumber, BetId, Stake, Price, Balance}]}. ErrorNo 0 (and a few site-accepted codes) means placed; 2103 means the price moved and the new price is in the answer. NEVER retry a timed-out placement — read betr_bet_history and confirm the bet is there."
+    examples:
+      - description: "Shape of a $0.50 win single — replace ids and price from the live card"
+        params:
+          betSlip:
+            SingleBets:
+              - { IsConfirmed: true, IsFinalised: false, Guid: "00000000-0000-0000-0000-000000000001", EventId: 1, EventTypeId: 1, MarketType: "WIN", DividendType: "FIXED", OutcomeId: 1, Stake: 0.5, EventName: "Example", OutcomeName: "Example", FixedWin: 2.0, FixedPlace: 0, FixedMarketId: 1, MasterEventId: 1 }
+            Multis: []
+            SameGameMultis: []
+            SameRaceMultis: []
+            ExoticBets: []

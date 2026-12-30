@@ -1711,7 +1711,11 @@ server-side;… |
 | `entain_racing_racecard` | Full priced racecard for one race — entrants, fixed-odds fluctuations, form. |
 | `entain_racing_search` | Racing search facets (barrier/country/jockey/trainer buckets); optional full-text. |
 | `entain_sgm_price` | **Prices a same game multi you choose** — correlation-adjusted, several events per call. |
-| `entain_place_bet` | **Places a real bet** on your own Ladbrokes/Neds account. Irreversible; needs `ENTAIN_REFRESH_TOKEN`. |
+| `entain_place_bet` | **Places a real bet** on your own Ladbrokes/Neds account. Irreversible; needs `ENTAIN_REFRESH_TOKEN`. Default approval gate applies. |
+| `entain_balance` | Account balance. |
+| `entain_pending_bet_count` | How many bets are still running. |
+| `entain_bet_history` | Bet transactions, used to confirm a placement and read settlement. |
+| `entain_open_bets` | Bet transactions, including bets still running. |
 | `entain_sport_event_card` | Complete event card — every market, selection and price for one sport event. |
 | `entain_sport_event_request` | Bulk events + markets + prices for one or more sport categories. |
 | `entain_video_channels` | Racing live-video channels (HLS .m3u8 URLs; verify token expires within minutes). |

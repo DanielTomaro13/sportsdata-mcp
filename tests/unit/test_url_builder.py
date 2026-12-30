@@ -64,6 +64,27 @@ def test_build_query_skips_none_and_keeps_defaults():
     assert _build_query(ep, {"page": 2, "q": None}) == {"page": 2}
 
 
+def test_build_query_expands_indexed_objects():
+    """Dabble's SGM pricer wants marketItems[0][marketId]=…, not a JSON blob."""
+    from sportsdata_mcp.spec_loader import load_all_specs
+
+    ep = next(
+        e for s in load_all_specs() for e in s.endpoints if e.name == "dabble_sgm_price"
+    )
+    query = _build_query(ep, {
+        "fixtureId": "fx",
+        "marketItems": [
+            {"marketId": "m1", "selectionId": "s1", "price": 1.9},
+            {"marketId": "m2", "selectionId": "s2"},
+        ],
+    })
+    assert query["fixtureId"] == "fx"
+    assert query["marketItems[0][marketId]"] == "m1"
+    assert query["marketItems[0][price]"] == 1.9
+    assert query["marketItems[1][selectionId]"] == "s2"
+    assert "marketItems" not in query
+
+
 def test_build_query_csv_join():
     ep = _ep([{"name": "ids", "in": "query", "type": "string_csv"}])
     assert _build_query(ep, {"ids": ["a", "b", "c"]}) == {"ids": "a,b,c"}

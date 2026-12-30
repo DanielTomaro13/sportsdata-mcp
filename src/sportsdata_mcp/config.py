@@ -32,6 +32,9 @@ class Config:
     # GET response cache TTL (seconds). 0 (or negative) disables caching.
     # None = fall back to CACHE_TTL_DEFAULT.
     cache_ttl_override: float | None = None
+    # Real-money bet placement requires explicit approval unless this is False.
+    # None = default ON. The env var SPORTSDATA_REQUIRE_BET_APPROVAL wins over this.
+    require_bet_approval: bool | None = None
 
     def request_timeout(self, provider_id: str, spec_default: float | None = None, default: float = 30.0) -> float:
         """Read-timeout (seconds). User config wins, then the spec default, then ``default``."""
@@ -105,6 +108,8 @@ def load_config(explicit_path: Path | None = None, specs_dir: Path | None = None
             cfg.enabled_groups = list(data.get("enabled_groups") or [])
             cfg.providers = dict(data.get("providers") or {})
             cfg.secrets = dict(data.get("secrets") or {})
+            if "require_bet_approval" in data:
+                cfg.require_bet_approval = bool(data.get("require_bet_approval"))
             cfg.config_path = path
             break
 
@@ -143,5 +148,15 @@ def load_config(explicit_path: Path | None = None, specs_dir: Path | None = None
             cfg.cache_ttl_override = float(env_ttl)
         except ValueError:
             pass  # ignore a malformed value; fall back to per-provider / default
+
+    # Bet approval defaults ON. Only an explicit false turns it off. The env var
+    # wins over the config file so an operator can lock the gate without editing YAML.
+    from .bet_approval import parse_require_flag
+
+    raw_approval = os.environ.get("SPORTSDATA_REQUIRE_BET_APPROVAL")
+    if raw_approval is not None and raw_approval.strip() != "":
+        env_approval = parse_require_flag(raw_approval)
+        # Unrecognised values fail closed (approval stays on).
+        cfg.require_bet_approval = True if env_approval is None else env_approval
 
     return cfg

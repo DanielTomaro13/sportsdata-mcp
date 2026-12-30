@@ -22,6 +22,13 @@ from mcp.types import ToolAnnotations
 from pydantic import AfterValidator, Field
 
 from . import dates, telemetry
+from .bet_approval import (
+    CONFIRM_PARAM,
+    BetApprovalGate,
+    enforce_bet_approval,
+    is_bet_write_tool,
+    require_bet_approval,
+)
 from .classify import apply_classify
 from .config import Config
 from .dispatchers.graphql_persisted import make_graphql_dispatcher
@@ -222,6 +229,13 @@ def _build_query(ep: Endpoint, kwargs: dict) -> dict:
         if value is None:
             continue
         _require_enum(p, value)
+        if getattr(p, "expand", None) == "indexed" and isinstance(value, list):
+            for index, item in enumerate(value):
+                if not isinstance(item, dict):
+                    continue
+                for key, item_value in item.items():
+                    out[f"{p.wire_name}[{index}][{key}]"] = item_value
+            continue
         out[p.wire_name] = _encode_query_value(p, value)
     return out
 
@@ -380,6 +394,14 @@ def _describe(
             lines.append(f"  {json.dumps(shown, default=str)}")
     if auth := _auth_line(provider, getattr(tool, "auth", "default")):
         lines.append(auth)
+    if is_bet_write_tool(getattr(tool, "name", ""), getattr(tool, "group", "")):
+        lines.append(
+            "\nApproval: this tool places or modifies a real-money bet. By default it "
+            "does NOT call the bookmaker until the user approves. The first call "
+            "returns approval_required and a confirmation_token (or the client shows "
+            "an elicitation prompt). Call again with the same arguments and that token "
+            "only after the user agrees. Set SPORTSDATA_REQUIRE_BET_APPROVAL=false to opt out."
+        )
     if alts := _alternatives_line(tool, provider, cap_index):
         lines.append(alts)
     return "\n".join(lines)
@@ -409,8 +431,9 @@ def _guard_projected_size(result, http: HTTPClient, tool: str) -> None:
         )
 
 
-def make_endpoint_handler(ep: Endpoint, http: HTTPClient) -> Callable:
+def make_endpoint_handler(ep: Endpoint, http: HTTPClient, gate: BetApprovalGate | None = None) -> Callable:
     projects = bool(ep.response_pick or ep.response_fields)
+    gated = gate is not None and is_bet_write_tool(ep.name, ep.group)
     sig_params = [
         inspect.Parameter(
             p.name,
@@ -420,9 +443,32 @@ def make_endpoint_handler(ep: Endpoint, http: HTTPClient) -> Callable:
         )
         for p in ep.params
     ]
+    if gated:
+        sig_params.append(
+            inspect.Parameter(
+                CONFIRM_PARAM,
+                kind=inspect.Parameter.KEYWORD_ONLY,
+                default=None,
+                annotation=Annotated[
+                    str | None,
+                    Field(
+                        description=(
+                            "Approval token from a previous approval_required response. "
+                            "Omit on the first call. Required to actually place the bet "
+                            "when SPORTSDATA_REQUIRE_BET_APPROVAL is on (the default) "
+                            "and the client cannot show an elicitation prompt."
+                        )
+                    ),
+                ],
+            )
+        )
     sig = inspect.Signature(parameters=sig_params)
 
     async def handler(**kwargs):
+        if gated and gate is not None:
+            challenge = await enforce_bet_approval(gate, ep.name, kwargs)
+            if challenge is not None:
+                return challenge
         url = _interpolate_path(ep, kwargs)
         query = _build_query(ep, kwargs)
         header = _build_headers(ep, kwargs)
@@ -466,6 +512,17 @@ def make_endpoint_handler(ep: Endpoint, http: HTTPClient) -> Callable:
     # FastMCP/pydantic derive the JSON-schema from __annotations__, not __signature__,
     # so the per-param types must be mirrored here too.
     handler.__annotations__ = {p.name: _annotated_type(p) for p in ep.params} | {"return": dict}
+    if gated:
+        handler.__annotations__[CONFIRM_PARAM] = Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Approval token from a previous approval_required response. "
+                    "Omit on the first call. Required to actually place the bet "
+                    "when SPORTSDATA_REQUIRE_BET_APPROVAL is on (the default)."
+                )
+            ),
+        ]
     handler.__name__ = ep.name
     handler.__doc__ = _describe(ep)
     return handler
@@ -598,6 +655,7 @@ def register_all(mcp, specs: list[Spec], cfg: Config) -> Registered:
     """Register every tool/resource whose group is in cfg.enabled_groups."""
     registered = Registered()
     enabled = set(cfg.enabled_groups)
+    gate = BetApprovalGate(required=require_bet_approval(config_value=cfg.require_bet_approval))
 
     # Which other tools answer the same question. Built from the ENABLED set only — a
     # description pointing at a tool this server did not register sends the model hunting
@@ -622,7 +680,7 @@ def register_all(mcp, specs: list[Spec], cfg: Config) -> Registered:
         for endpoint in spec.endpoints:
             if endpoint.group not in enabled:
                 continue
-            handler = _guard(make_endpoint_handler(endpoint, http), endpoint.name, endpoint.group)
+            handler = _guard(make_endpoint_handler(endpoint, http, gate), endpoint.name, endpoint.group)
             mcp.tool(
                 name=endpoint.name,
                 description=_describe(

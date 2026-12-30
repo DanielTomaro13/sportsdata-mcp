@@ -83,6 +83,17 @@ def make_graphql_dispatcher(disp: Dispatcher, spec: Spec, http: HTTPClient) -> C
                 recoverable=True,
                 code="UNKNOWN_OPERATION",
             )
+        # The dispatcher is annotated read-only. A mutation changes the user's account
+        # and must not ride a tool clients may call without asking. The printed document
+        # is the authority when the sidecar is present; otherwise refuse names that are
+        # documented mutations.
+        document = (load_operation_documents(spec.provider.id) or {}).get(operation, "")
+        if document.lstrip().startswith("mutation"):
+            raise ToolError(
+                f"{operation} is a GraphQL mutation and this tool only runs queries.",
+                recoverable=False,
+                code="MUTATION_REFUSED",
+            )
         params = {
             "operationName": operation,
             "variables": json.dumps(variables or {}, separators=(",", ":")),

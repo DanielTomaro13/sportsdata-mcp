@@ -432,6 +432,65 @@ endpoints:
       - { name: bets, in: body, type: json, required: true, description: 'The bets: [{"type": "FIXED_ODDS", "stake": "1.00", "legs": [{"decoToken": "…", "type": "WIN", "propositionId": 1016, "odds": "2.00"}], "enableToteGuarantee": false, "enableMultiplier": false, "source": "…"}]. EVERY LEG NEEDS ITS decoToken FROM tab_price_slip — that token is what binds the leg to a price TAB actually quoted, and a stale one from an earlier enquiry is a different quote. Stake and odds are STRINGS.' }
     response_hint: "{updatedTime, ticketCost, errors:[], accountNumber, accountBalance, bets:[{type, errors:[], stake, legs:[{type, propositionId, odds}], expectedReturn, betCost, ticketSerialNumber, betSellTime, status}]}  — VERIFIED live 2026-08-27 on real bets, a single and a same game multi, both HTTP 201.\n\nHTTP 201 CREATED, AND SYNCHRONOUS. The bet is on when this returns — a genuine difference from Sportsbet, which answers 202 Accepted and leaves you to confirm later. `ticketSerialNumber` is the receipt and `bets[].status` was 'ok' on both verified bets.\n\nCHECK `errors` AT BOTH LEVELS. There is a top-level `errors` array and a per-bet one, and both were empty on success. A 201 with a populated per-bet `errors` is a bet that did not go on, so status code alone is not the answer.\n\nVERIFY THE ECONOMICS FROM THE RESPONSE: `expectedReturn`, `betCost` and `ticketCost` come back, along with `accountBalance`. expectedReturn/stake is the price you actually got — compare it with what tab_price_slip quoted.\n\n`transactionId` IS AN IDEMPOTENCY KEY, and it is the reason this endpoint is safer to recover from than Sportsbet's. Reusing the SAME transactionId on a retry is how you ask TAB whether a timed-out placement landed, without risking a duplicate bet. Generate a fresh one per intended bet and keep it — never generate a new one to retry."
 
+  - name: tab_balance
+    group: tab.account
+    capabilities: []
+    summary: "Your TAB account balance. Needs TAB_REFRESH_TOKEN."
+    base: webapi
+    path: /account-service/tab/accounts/{accountNumber}/balance
+    auth: account
+    params:
+      - { name: accountNumber, in: path, type: integer, required: true, description: "Your own TAB account number." }
+    response_hint: "{accountBalance, withdrawalBalance} or {balance}. Amounts may be strings such as \"$49.47\"."
+
+  - name: tab_open_bets
+    group: tab.account
+    capabilities: []
+    summary: "Your open TAB bets. Needs TAB_REFRESH_TOKEN."
+    base: webapi
+    path: /account-service/tab/accounts/{accountNumber}/my-bets
+    auth: account
+    params:
+      - { name: accountNumber, in: path, type: integer, required: true, description: "Your own TAB account number." }
+      - { name: status, in: query, type: string, default: pending, description: "Leave pending for open bets." }
+    response_hint: "Open TAB bets."
+
+  - name: tab_cashout_offers
+    group: tab.account
+    capabilities: [sport.cash_out]
+    summary: "TAB cash-out offers for your account. Read only — this tool does not cash out. Needs TAB_REFRESH_TOKEN."
+    base: webapi
+    path: /account-service/tab/accounts/{accountNumber}/cashout-offers
+    auth: account
+    params:
+      - { name: accountNumber, in: path, type: integer, required: true, description: "Your own TAB account number." }
+    response_hint: "Cash-out offers. Quoting does not move money."
+
+  - name: tab_pending_bets
+    group: tab.account
+    capabilities: []
+    summary: "Your TAB balance together with pending bets. Needs TAB_REFRESH_TOKEN."
+    base: webapi
+    path: /account-service/tab/accounts/{accountNumber}/balance-pending-bets
+    auth: account
+    params:
+      - { name: accountNumber, in: path, type: integer, required: true, description: "Your own TAB account number." }
+    response_hint: "Balance plus pending bets. Confirm a placement from the pending list and the ticket serial."
+
+  - name: tab_bet_history
+    group: tab.account
+    capabilities: []
+    summary: "Your TAB bets, enriched with legs and settlement. Needs TAB_REFRESH_TOKEN."
+    base: default
+    path: /service-statement-enrichment/{accountNumber}/my-bets
+    auth: account
+    params:
+      - { name: accountNumber, in: path, type: integer, required: true, description: "Your own TAB account number." }
+      - { name: fromDate, in: query, type: string, required: true, description: "Start date YYYY-MM-DD." }
+      - { name: toDate, in: query, type: string, required: true, description: "End date YYYY-MM-DD." }
+      - { name: isEnriched, in: query, type: boolean, default: true, description: "Include leg detail. Leave true to verify what was bet." }
+    response_hint: "{transactions:[{tsn, transactionTime, details:{type, result, legs}}], _links}. tsn is the ticket serial from tab_place_bet."
+
   - name: tab_trending_props
     group: tab.sports
     # Deliberately untagged. Editorial opinion from ONE book (tips, featured picks, best

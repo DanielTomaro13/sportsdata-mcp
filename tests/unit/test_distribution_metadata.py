@@ -98,9 +98,9 @@ def test_readme_australian_book_claim_is_accurate():
     au_tools = sum(len(s.all_tools()) for s in au)
     rest_tools = sum(len(s.all_tools()) for s in load_all_specs()) - au_tools
 
-    claimed_au = int(_re.search(r"\*\*(\d+) tools across eight\s+Australian books\*\*", section).group(1))
+    claimed_au = int(_re.search(r"\*\*(\d+) tools across ten\s+Australian books\*\*", section).group(1))
     assert claimed_au == au_tools, f"README claims {claimed_au} AU tools, actual {au_tools}"
-    assert len(au) == 8, f"README says eight Australian books, specs declare {len(au)}"
+    assert len(au) == 10, f"README says ten Australian books, specs declare {len(au)}"
 
     m_rest = _re.search(r"\*\*(\d+)\s*\n?tools across (\d+) providers\*\*", section)
     assert m_rest is not None, "README missing non-AU tools/providers claim"

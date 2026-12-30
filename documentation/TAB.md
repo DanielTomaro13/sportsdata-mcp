@@ -134,7 +134,12 @@ anonymously or on the public data tier. Captured live 2026-08-27 from real bets.
 | Tool | Call | What it does |
 |---|---|---|
 | `tab_price_slip` | `POST api.beta…/pricing-service/accounts/{n}/enquiry` | Prices a slip **and mints the `decoToken`s placement needs.** Read-only. |
-| `tab_place_bet` | `POST webapi…/tab-betting-service/accounts/{n}/betslip` | **Places a real bet.** Irreversible. |
+| `tab_place_bet` | `POST webapi…/tab-betting-service/accounts/{n}/betslip` | **Places a real bet.** Irreversible. Default approval gate applies. |
+| `tab_balance` | `GET webapi…/account-service/tab/accounts/{n}/balance` | Account balance. |
+| `tab_pending_bets` | `GET webapi…/accounts/{n}/balance-pending-bets` | Balance and pending bets. |
+| `tab_bet_history` | `GET api.beta…/service-statement-enrichment/{n}/my-bets` | Enriched bet history. |
+| `tab_open_bets` | `GET webapi…/accounts/{n}/my-bets` | Open bets. |
+| `tab_cashout_offers` | `GET webapi…/accounts/{n}/cashout-offers` | Cash-out offers. Does not cash out. |
 
 Note the **different host**: pricing is `api.beta.tab.com.au`, the betslip is
 `webapi.tab.com.au`. Getting that wrong is a 404 on a call that otherwise looks right.

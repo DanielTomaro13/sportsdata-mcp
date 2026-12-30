@@ -10,6 +10,8 @@ provider:
     default: https://api.ladbrokes.com.au
     # The Contentful CMS + form guides are proxied through the www host, NOT the API host.
     cms: https://www.ladbrokes.com.au
+    # Uncached origin. Bet history is served here, not from the CDN host.
+    socket: https://socket.ladbrokes.com.au
   # Content-Type: application/json is required on EVERY request — including GET.
   # Without it the go-micro gateway returns HTTP 500 `unsupported content-type`.
   default_headers:
@@ -224,6 +226,42 @@ endpoints:
               selections:
                 - { market_id: "c73591e5-b00e-4c92-abfb-b3737acbdd30", entrant_id: "49475673-c7b8-4b49-8c87-e14637ebfa5c" }
                 - { market_id: "2bc6b298-4fce-4545-93cd-ed232a9c69a0", entrant_id: "8ada7d51-2a67-4bcb-9593-f9fcbbbd5188" }
+
+  - name: entain_balance
+    group: entain.account
+    capabilities: []
+    summary: "Your Ladbrokes/Neds balance. Needs ENTAIN_REFRESH_TOKEN or a current access token."
+    base: default
+    path: /v2/client/Balance
+    auth: account
+    response_hint: "Account balance for the logged-in Entain client."
+
+  - name: entain_pending_bet_count
+    group: entain.account
+    capabilities: []
+    summary: "How many of your Ladbrokes/Neds bets are still running."
+    base: default
+    path: /v2/client/PendingBetCount
+    auth: account
+    response_hint: "Pending bet count for the logged-in client."
+
+  - name: entain_open_bets
+    group: entain.account
+    capabilities: []
+    summary: "Your Ladbrokes/Neds bet transactions, including bets still running."
+    base: socket
+    path: /rest/v1/transactions/
+    auth: account
+    response_hint: "Transaction rows. Filter to bets that are still accepted or pending."
+
+  - name: entain_bet_history
+    group: entain.account
+    capabilities: []
+    summary: "Your Ladbrokes/Neds bet transactions. Use this to confirm a placement and to read settlement."
+    base: socket
+    path: /rest/v1/transactions/
+    auth: account
+    response_hint: "Transaction rows for the logged-in client. Confirm stake and odds, not merely that a row exists."
 
   - name: entain_place_bet
     group: entain.write

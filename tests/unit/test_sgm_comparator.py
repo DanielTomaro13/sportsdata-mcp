@@ -63,7 +63,8 @@ ROUNDED_UNLESS_YOU_ASK = {
 #: assuming it was an oversight.
 NO_PRICER = {
     "pinnacle": "prices a parlay as the product of its legs — compute it locally",
-    "dabble": "sells SGMs but is app-only; no web client to observe the pricer from",
+    # dabble_sgm_price now exists (GET /same-game-multi/bet/price). It is not in
+    # PRICERS until a live re-check from an AU IP records a worked example.
 }
 
 #: Providers whose pricer runs on a BETSLIP service, so its response carries a placement

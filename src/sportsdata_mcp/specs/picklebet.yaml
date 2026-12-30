@@ -1,0 +1,142 @@
+spec_version: 1
+
+# Picklebet (Australia) — Skrilla platform. Racing cards are public Firestore
+# documents. Placement needs the user's own bearer and device id. Login is
+# behind the site's bot check and is not automated.
+
+provider:
+  id: picklebet
+  display_name: "Picklebet (Australia)"
+  region: [AU]
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/Picklebet.md"
+  base_urls:
+    firestore: https://firestore.googleapis.com/v1/projects/skrilla-c517f/databases/skrilla-sydney/documents
+    account: https://api.skrilla.com/application
+  default_headers:
+    User-Agent: "Mozilla/5.0 (compatible; sportsdata-mcp/0.1)"
+    Accept: "application/json"
+    Origin: https://picklebet.com
+    Referer: https://picklebet.com/
+  auth:
+    default:
+      type: none
+    account:
+      type: static_header
+      header: Authorization
+      value_prefix: "Bearer "
+      env: PICKLEBET_ACCESS_TOKEN
+      optional: true
+      required_for_access: true
+  defaults:
+    rate_limit_rps: 2
+    request_timeout_seconds: 30
+
+endpoints:
+  - name: picklebet_meeting
+    group: picklebet.racing
+    capabilities: [racing.meetings_by_date]
+    summary: "One Picklebet race meeting document. meetingId comes from the day's meeting list."
+    base: firestore
+    path: /raceMeetings/{meetingId}
+    auth: default
+    params:
+      - { name: meetingId, in: path, type: string, required: true, description: "Meeting UUID." }
+    response_hint: "Firestore document with venue, sport, date, country, eventCount. Values are typed ({stringValue: ...})."
+
+  - name: picklebet_race
+    group: picklebet.racing
+    capabilities: [racing.race_card, racing.race_results]
+    summary: "One Picklebet race document, including results once the race is FINAL."
+    base: firestore
+    path: /racingEvents/{raceId}
+    auth: default
+    # Live race document, including status and results as they change.
+    never_cache: true
+    params:
+      - { name: raceId, in: path, type: string, required: true, description: "Race UUID." }
+    response_hint: "Firestore race document: number, name, venue, status, results."
+
+  - name: picklebet_race_markets
+    group: picklebet.racing
+    capabilities: [sport.event_markets, sport.prices]
+    summary: "Win, place and exotic markets for one Picklebet race. Outcome ids are what a bet names. odds is decimal."
+    base: firestore
+    path: /racingEvents/{raceId}/markets
+    auth: default
+    # Live market odds. A cached quote is not a price anyone can bet.
+    never_cache: true
+    params:
+      - { name: raceId, in: path, type: string, required: true, description: "Race UUID." }
+    response_hint: "Firestore market documents. outcomes is a map keyed by outcome id, each with odds and runner number."
+
+  - name: picklebet_sgm_price
+    group: picklebet.racing
+    capabilities: [sport.same_game_multi, sport.prices]
+    method: POST
+    read_only: true
+    summary: "PRICE a Picklebet same-event multi. Does not place a bet. Needs PICKLEBET_ACCESS_TOKEN. POST /betting/odds."
+    base: account
+    path: /betting/odds
+    auth: account
+    never_cache: true
+    params:
+      - { name: deviceId, in: header, api_name: x-deviceid, type: string, required: true, description: "Device id from your own session." }
+      - { name: bets, in: body, type: json, required: true, description: "{one: {selections: [{outcomeIds: [outcomeId, …]}]}}. Outcome ids from the market document." }
+    response_hint: "{bets:{one:{odds}}}. odds 0 or an errors entry means the combination was not priced. 403 means the session is missing."
+
+  - name: picklebet_cashout_quote
+    group: picklebet.account
+    capabilities: [sport.cash_out]
+    summary: "Picklebet cash-out quote for the signed-in account. Read only — this tool does not cash out. Needs PICKLEBET_ACCESS_TOKEN."
+    base: account
+    path: /betting/cashout
+    auth: account
+    params:
+      - { name: deviceId, in: header, api_name: x-deviceid, type: string, required: true, description: "Device id from your own session." }
+    response_hint: "Cash-out availability and quote for open bets. Quoting does not move money."
+
+  - name: picklebet_bet_history
+    group: picklebet.account
+    capabilities: []
+    summary: "Your settled Picklebet bets. Needs PICKLEBET_ACCESS_TOKEN."
+    base: account
+    path: /entries/historical/
+    auth: account
+    params:
+      - { name: deviceId, in: header, api_name: x-deviceid, type: string, required: true, description: "The device id from your own Picklebet session. Supply PICKLEBET or the value your login used — this is not a shared secret, but it must match the session." }
+      - { name: limit, in: query, type: integer, default: 20, description: "Page size." }
+    response_hint: "Historical entries with status, result, stake and selections. Confirm stake and odds."
+
+  - name: picklebet_bet_status
+    group: picklebet.account
+    capabilities: []
+    summary: "One Picklebet bet entry by id. Needs PICKLEBET_ACCESS_TOKEN."
+    base: account
+    path: /entries/{entryId}
+    auth: account
+    params:
+      - { name: entryId, in: path, type: string, required: true, description: "Entry id." }
+      - { name: deviceId, in: header, api_name: x-deviceid, type: string, required: true, description: "Device id from your own session." }
+    response_hint: "Entry with status, result, stake, selections."
+
+  - name: picklebet_place_bet
+    group: picklebet.write
+    capabilities: []
+    method: POST
+    summary: "PLACE A REAL BET WITH REAL MONEY on your own Picklebet account. Irreversible. The call answers 202 with a messageId; the bet is only on after the book accepts it. Send acceptOddsChanges NONE and the confirmed odds. Needs PICKLEBET_ACCESS_TOKEN."
+    base: account
+    path: /messages/betting-submit-slip
+    auth: account
+    params:
+      - { name: deviceId, in: header, api_name: x-deviceid, type: string, required: true, description: "Device id from your own session." }
+      - { name: currency, in: body, type: string, default: AUD, description: "Leave as AUD." }
+      - { name: acceptOddsChanges, in: body, type: string, default: NONE, enum: [NONE, HIGHER, ANY], description: "NONE refuses a moved price." }
+      - { name: channel, in: body, type: string, default: web, description: "web, ios or android." }
+      - { name: bets, in: body, type: json, required: true, description: "[{stake:<cents>, correlationId:<uuid>, stakeSource: AVAILABLE, selections:[{odds, outcomeIds:[outcomeId]}]}]. stake is CENTS. correlationId must be a UUID. odds is the confirmed decimal price." }
+    response_hint: "HTTP 202 {messageId}. That is acceptance for processing, not proof the bet is on. Read picklebet_bet_history or picklebet_bet_status and confirm stake and odds. NEVER retry a timeout with a new correlationId."
+    examples:
+      - description: "Shape of a minimum single — replace ids and odds from the live market"
+        params:
+          deviceId: "your-device-id"
+          bets:
+            - { stake: 50, correlationId: "00000000-0000-0000-0000-000000000001", stakeSource: "AVAILABLE", selections: [{ odds: 2.0, outcomeIds: ["outcome-id"] }] }

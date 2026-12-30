@@ -46,6 +46,14 @@ provider:
   auth:
     default:
       type: none
+    # Bearer from the user's own Dabble login. The access token is short-lived.
+    account:
+      type: static_header
+      header: Authorization
+      value_prefix: "Bearer "
+      env: DABBLE_ACCESS_TOKEN
+      optional: true
+      required_for_access: true
   defaults:
     # Cloudflare-fronted — keep the rate modest and retry transient statuses.
     rate_limit_rps: 3
@@ -150,3 +158,131 @@ endpoints:
       - field: "sportFixtureDetail.markets[].product"
         from: resultingType
         rules: *dabble_product_rules
+
+  - name: dabble_sgm_price
+    group: dabble.sport
+    capabilities: [sport.same_game_multi, sport.prices]
+    summary: "PRICE a Dabble same-game multi. Does not place a bet. GET /same-game-multi/bet/price with fixtureId and marketItems."
+    base: default
+    path: /same-game-multi/bet/price
+    auth: default
+    never_cache: true
+    params:
+      - { name: fixtureId, in: query, type: string, required: true, description: "Fixture UUID." }
+      - { name: marketItems, in: query, type: json, required: true, expand: indexed, description: "Legs: [{marketId, selectionId, price, fixtureId, priceId, hasError}]. Sent as marketItems[i][field]." }
+    response_hint: "Dabble's own SGM price. HTTP 400 names an invalid combination. A price equal to one leg alone is not a multi price."
+    examples:
+      - description: "Two-leg price request shape"
+        params:
+          fixtureId: "fixture"
+          marketItems:
+            - { marketId: "m1", selectionId: "s1", price: 1.9, fixtureId: "fixture" }
+            - { marketId: "m2", selectionId: "s2", price: 2.1, fixtureId: "fixture" }
+
+  - name: dabble_race_card
+    group: dabble.racing
+    capabilities: [racing.race_card, racing.race_results]
+    summary: "One Dabble race card: runners, win/place prices, scratchings, and results once run. fixtureId comes from the racing competition feeds."
+    base: default
+    path: /frontend-api/race-fixtures/{fixtureId}
+    auth: default
+    # Live race prices. A cached card would hide a move the bettor is about to act on.
+    never_cache: true
+    params:
+      - { name: fixtureId, in: path, type: string, required: true, description: "Race fixture UUID." }
+    response_hint: "{fixtureDetail:{fixture, selectionList, marketList, priceList, resultList}}"
+
+  - name: dabble_balance
+    group: dabble.account
+    capabilities: []
+    summary: "Your Dabble balance in CENTS. Needs DABBLE_ACCESS_TOKEN."
+    base: default
+    path: /balance
+    auth: account
+    response_hint: "{balance} — cents, so 5000 is $50.00."
+
+  - name: dabble_open_bets
+    group: dabble.account
+    capabilities: []
+    summary: "Your open Dabble bets. Same feed as dabble_pending_bets. Needs DABBLE_ACCESS_TOKEN."
+    base: default
+    path: /frontend-api/bet/pending/paged
+    auth: account
+    params:
+      - { name: limit, in: query, type: integer, default: 10, description: "Page size." }
+      - { name: orderBy, in: query, type: string, default: next-up, description: "Sort." }
+    response_hint: "{data:{bets:[…]}}"
+
+  - name: dabble_bet_history
+    group: dabble.account
+    capabilities: []
+    summary: "Your settled Dabble bets. Same feed as dabble_resulted_bets. Needs DABBLE_ACCESS_TOKEN."
+    base: default
+    path: /frontend-api/bet/resulted/paged
+    auth: account
+    params:
+      - { name: limit, in: query, type: integer, default: 10, description: "Page size." }
+      - { name: orderBy, in: query, type: string, default: date-resulted, description: "Sort." }
+    response_hint: "{bets:[…]}"
+
+  - name: dabble_pending_bets
+    group: dabble.account
+    capabilities: []
+    summary: "Your open Dabble bets. Confirm a placement here. Needs DABBLE_ACCESS_TOKEN."
+    base: default
+    path: /frontend-api/bet/pending/paged
+    auth: account
+    params:
+      - { name: limit, in: query, type: integer, default: 10, description: "Page size." }
+      - { name: orderBy, in: query, type: string, default: next-up, description: "Sort. The app uses next-up." }
+    response_hint: "{data:{bets:[{id, stake, status, betlegs}]}} — pending rows are under data."
+
+  - name: dabble_resulted_bets
+    group: dabble.account
+    capabilities: []
+    summary: "Your settled Dabble bets. Needs DABBLE_ACCESS_TOKEN."
+    base: default
+    path: /frontend-api/bet/resulted/paged
+    auth: account
+    params:
+      - { name: limit, in: query, type: integer, default: 10, description: "Page size." }
+      - { name: orderBy, in: query, type: string, default: date-resulted, description: "Sort. The app uses date-resulted." }
+    response_hint: "{bets:[{id, stake, status, betlegs}]} — resulted rows are NOT wrapped in data."
+
+  - name: dabble_validate_bet
+    group: dabble.sport
+    capabilities: [sport.prices]
+    method: POST
+    read_only: true
+    summary: "DRY-RUN a Dabble bet slip without staking. Same body as dabble_place_bet with validateOnly true. Call this before placing, including for an SGM or multi. Needs DABBLE_ACCESS_TOKEN."
+    base: default
+    path: /bets
+    auth: account
+    params:
+      - { name: bets, in: body, type: json, required: true, description: '[{status:"pending", betType:"single"|"sgm"|"multi", amount:<cents>, slipId, betLegs:[{fixtureId, marketId, selectionId, dividend}], isBonus:false}]. amount is CENTS.' }
+      - { name: activityScope, in: body, type: string, default: visible, description: "Leave as visible." }
+      - { name: bettingChannel, in: body, type: string, default: ios, description: "The app channel the API expects." }
+      - { name: reportPriceIncrease, in: body, type: boolean, default: false, description: "Leave false." }
+      - { name: validateOnly, in: body, type: boolean, default: true, enum: [true], description: "Locked true. This tool cannot place a bet. Placement uses dabble_place_bet." }
+    response_hint: "Dry-run answer including maxAcceptedStake. Nothing is staked. Confirm the echoed stake and price before dabble_place_bet."
+
+  - name: dabble_place_bet
+    group: dabble.write
+    capabilities: []
+    method: POST
+    summary: "PLACE A REAL BET WITH REAL MONEY on your own Dabble account. Irreversible. Call dabble_validate_bet first. betType sgm places a same-game multi; multi places a multi. Stake amount is in CENTS."
+    base: default
+    path: /bets
+    auth: account
+    params:
+      - { name: bets, in: body, type: json, required: true, description: '[{status:"pending", betType:"single"|"sgm"|"multi", amount:<cents>, slipId (21 chars), betLegs:[{fixtureId, marketId, selectionId, dividend:"3.60"}], isBonus:false}]. dividend is the confirmed price as text.' }
+      - { name: activityScope, in: body, type: string, default: visible, description: "Leave as visible." }
+      - { name: bettingChannel, in: body, type: string, default: ios, description: "The app channel the API expects." }
+      - { name: reportPriceIncrease, in: body, type: boolean, default: false, description: "Leave false so a price rise is not silently taken." }
+      - { name: validateOnly, in: body, type: boolean, default: false, enum: [false], description: "Locked false. A dry run uses dabble_validate_bet." }
+    response_hint: "{bets:[{status, code, value:{betId, stake, betDividend}}], balance}. ACCEPTED is the success code. NEVER retry a timeout — confirm with dabble_pending_bets and check the balance fell by the stake in cents."
+    examples:
+      - description: "Shape of a minimum single — replace ids and dividend from the live card"
+        params:
+          bets:
+            - { status: "pending", betType: "single", amount: 50, slipId: "abcdefghijklmnopqrstu", betLegs: [{ fixtureId: "fixture", marketId: "market", selectionId: "selection", dividend: "2.00" }], isBonus: false }

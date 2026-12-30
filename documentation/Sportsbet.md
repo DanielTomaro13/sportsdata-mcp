@@ -289,8 +289,10 @@ Alongside the token, every call wants `apptoken`, `customer-id` and `channel: cx
 | Tool | Call | What it does |
 |---|---|---|
 | `sportsbet_price_slip` | `PUT /acs/bets/combinations` | The **authoritative price**. Read-only. |
-| `sportsbet_place_bet` | `POST /acs/bets` | **Places a real bet.** Irreversible. |
+| `sportsbet_place_bet` | `POST /acs/bets` | **Places a real bet.** Irreversible. Default approval gate applies. |
 | `sportsbet_bet_history` | `GET /history/bets` | Read-back — how a placement is confirmed. |
+| `sportsbet_balance` | `GET /accounts/balance` | Balance, available funds, pending count. |
+| `sportsbet_open_bets` | `GET /history/bets?filterType=PENDING` | Open bets. |
 
 ### The flow, and why it is two calls
 

@@ -190,7 +190,11 @@ def build_server(cfg: Config | None = None, specs_dir: Path | None = None) -> tu
         "from the vendor's docs rather than a live response — read the payload you receive.\n\n"
         "Default tools are read-only against third-party APIs; write tools (`*.write`, "
         "readOnlyHint=false) are opt-in by exact group name. Keyed tools name their "
-        "environment variable in their description."
+        "environment variable in their description.\n\n"
+        "Real-money bet placement requires explicit user approval by default. A place "
+        "tool returns approval_required instead of calling the bookmaker until the user "
+        "confirms (elicitation, or a second call with confirmation_token). Opt out only "
+        "with SPORTSDATA_REQUIRE_BET_APPROVAL=false."
     )
     mcp = FastMCP("sportsdata-mcp", version=__version__, lifespan=lifespan, instructions=instructions)
 
@@ -337,6 +341,25 @@ def build_server(cfg: Config | None = None, specs_dir: Path | None = None) -> tu
         return {
             "resources": ["sportsdata://capabilities", *registered.resources],
             "hint": "Read a resource to browse operations/lookups without spending a tool call.",
+        }
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def sportsdata_bet_approval_status() -> dict:
+        """Whether real-money bet placement currently requires user approval.
+
+        Default is ON. Placement tools then refuse to call the bookmaker until the
+        user approves (MCP elicitation, or a second call with confirmation_token).
+        Turn the gate off only with SPORTSDATA_REQUIRE_BET_APPROVAL=false or
+        require_bet_approval: false in the config file.
+        """
+        from .bet_approval import ENV_NAME, require_bet_approval
+
+        required = require_bet_approval(config_value=cfg.require_bet_approval)
+        return {
+            "require_bet_approval": required,
+            "env": ENV_NAME,
+            "default": True,
+            "how_to_opt_out": f"Set {ENV_NAME}=false (or require_bet_approval: false) and restart.",
         }
 
     @mcp.tool(annotations=_READ_ONLY)

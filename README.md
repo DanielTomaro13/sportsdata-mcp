@@ -12,7 +12,7 @@
 
 **Ask your AI which bookmaker is paying more — and get a real answer.**
 
-Free & open source (MIT). ~1006 tools across 89 providers in Claude Desktop,
+Free & open source (MIT). ~1064 tools across 91 providers in Claude Desktop,
 Cursor, or any MCP client. `uvx sportsdata-mcp serve` and you're done.
 
 > **You:** Which book has the best price on Parramatta v Penrith, and how big is the spread?
@@ -49,9 +49,9 @@ Worth being straight about, because it decides whether the first thing you ask
 works or looks broken.
 
 **Best fit — you follow or bet into Australian markets.** The cross-book edge
-above is the reason this exists, and it is built on **159 tools across eight
+above is the reason this exists, and it is built on **217 tools across ten
 Australian books**: Sportsbet, TAB, PointsBet, BetR, Ladbrokes/Neds, Betfair,
-Dabble, Unibet. Nothing else exposes that, and racing — thoroughbred, greyhound
+Dabble, Unibet, Palmerbet, Picklebet. Nothing else exposes that, and racing — thoroughbred, greyhound
 and harness, with tote pools and exchange money — is covered to the same depth.
 
 **Also good — you want sport data anywhere in the world.** The other **847
@@ -63,7 +63,7 @@ FantasyCalc), plus Pinnacle, Action Network (US multi-book odds + public betting
 splits), Matchbook, Smarkets, SX Bet, Kalshi, Polymarket and Manifold. 598 of those
 need no key at all.
 
-**On US sportsbook odds.** The eight Australian books above are licensed for
+**On US sportsbook odds.** The ten Australian books above are licensed for
 Australia and block traffic from outside it. From the US (or globally) you still
 get multi-book US lines and public ticket/money splits via Action Network, plus
 Pinnacle, FanDuel, Matchbook, Smarkets, SX Bet, Kalshi, Polymarket, Manifold and
@@ -72,24 +72,26 @@ stats, analytics and fantasy catalogue.
 
 ### It can now place bets. Read this bit.
 
-Since **0.31.0** the catalogue includes `sportsbet_place_bet`, `tab_place_bet`,
-`entain_place_bet` and `unibet_place_bet`. These stake real money from your own
-account, using credentials you supply. Nothing calls them on its own — they are
-ordinary tools, so whatever you connect this server to decides when they run.
+The catalogue can place real-money bets at Sportsbet, TAB, Ladbrokes/Neds,
+Unibet, BetR, PointsBet, Dabble, Palmerbet, Picklebet and Betfair, using
+credentials you supply. Write groups stay off unless you enable them by exact
+name (`sportsbet.write`, `tab.write`, and so on).
+
+**Approval is on by default.** A placement tool does not call the bookmaker on
+the first request. The server asks the client to confirm (MCP elicitation) or
+returns `approval_required` with a single-use `confirmation_token`. Call the
+same tool again with that token only after the user agrees. Turn the gate off
+only with `SPORTSDATA_REQUIRE_BET_APPROVAL=false` or `require_bet_approval: false`
+in the config file.
 
 Two things follow, and neither is optional reading:
 
-- **An LLM with these tools in scope can place a bet.** If that is not what you
-  want, do not enable the account groups; every other group is unaffected, and
-  `list-groups` shows exactly what you have turned on.
-- **Only Sportsbet and TAB have been round-tripped against a real account.**
-  Unibet and Ladbrokes/Neds have their request shape captured from placements
-  made in a browser, which proves the request and says nothing about whether a
-  stored credential alone is accepted.
-
-The agent workbench applies its own policy on top of this — everything starts in
-`paper` mode and stakes nothing until you opt a book in — but that is the *app's*
-guardrail, not this server's. On its own, this package does what it is asked.
+- **An LLM with these tools in scope can still place a bet after approval.** If
+  that is not what you want, do not enable the write groups.
+- **Only Sportsbet and TAB have been round-tripped against a real account in
+  this repository.** Other books' request shapes come from captured client
+  traffic. A stored credential alone is not proven until you place a minimum
+  stake yourself.
 
 Rather than take that on trust, ask it:
 

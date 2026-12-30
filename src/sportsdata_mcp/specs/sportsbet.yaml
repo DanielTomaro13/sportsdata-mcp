@@ -93,6 +93,39 @@ endpoints:
       - { name: sortOrder, in: query, type: string, default: DESC, description: "Newest first." }
     response_hint: "{betList:[…]}  — the account's bets. VERIFIED live 2026-08-28.\n\nTHE KEY IS `betList`, NOT `bets`. Reading `bets` returns nothing and looks exactly like an empty account — which is a dangerous false negative when you are checking whether a placement landed.\n\nTHIS IS HOW A PLACEMENT IS CONFIRMED. sportsbet_place_bet answers 202 Accepted, which means taken for processing rather than on, so a bet is only really placed once it appears here. Match on the `betId` the placement returned, and check the STAKE AND THE PRICE, not merely that a bet exists.\n\n`filterType` takes SETTLED and PENDING — both verified 2026-08-28 alongside limit and includeLegData. PENDING is what you want for reading back a bet you have just placed.\n\nRows carry `betId`, `receipt`, `stake`, `price`, `placedAt`, `summary`, and per-leg detail including externalClassId / externalMeetingId / externalOutcomeId — the racing external ids that placement itself does NOT use."
 
+  - name: sportsbet_open_bets
+    group: sportsbet.account
+    capabilities: []
+    summary: "Your pending Sportsbet bets. Needs SPORTSBET_REFRESH_TOKEN. filterType PENDING is the open-bet view; if the gateway rejects PENDING alone, use sportsbet_bet_history with the extra query fields the site sends."
+    base: default
+    path: /history/bets
+    auth: account
+    params:
+      - { name: appToken, in: header, api_name: apptoken, type: string, required: true, description: "Sportsbet app key." }
+      - { name: customerId, in: header, api_name: customer-id, type: string, required: true, description: "Your account number." }
+      - { name: channel, in: header, type: string, default: cxp, description: "Leave as cxp." }
+      - { name: filterType, in: query, type: string, default: PENDING, description: "PENDING for open bets." }
+      - { name: dateType, in: query, type: string, default: ALL, description: "Date window." }
+      - { name: limit, in: query, type: integer, default: 10, description: "How many bets." }
+      - { name: includeLegData, in: query, type: boolean, default: true, description: "Include legs." }
+    response_hint: "{betList:[…]}. Confirm stake and price."
+
+  - name: sportsbet_balance
+    group: sportsbet.account
+    capabilities: []
+    summary: "Your Sportsbet balance, available funds, free bets and pending bet count. Needs SPORTSBET_REFRESH_TOKEN."
+    base: default
+    path: /accounts/balance
+    auth: account
+    params:
+      - { name: appToken, in: header, api_name: apptoken, type: string, required: true, description: "Sportsbet's app key — a short constant the web client sends on every /apigw call. Not a personal credential, but not published either; read it from the browser once. Collected by `sportsdata-mcp connect sportsbet`." }
+      - { name: customerId, in: header, api_name: customer-id, type: string, required: true, description: "Your own account number. It is also the `custId` claim inside the access token." }
+      - { name: channel, in: header, type: string, default: cxp, description: "Client channel. `cxp` is what the website sends; leave it." }
+      - { name: freebetcount, in: query, type: boolean, default: true, description: "Include free-bet count." }
+      - { name: jointAccountBalance, in: query, type: boolean, default: true, description: "Include joint-account balance." }
+      - { name: pendingbetcount, in: query, type: boolean, default: true, description: "Include pending bet count." }
+    response_hint: "{balance, availableFunds, withdrawableFunds, currency, freebetAmount, freebetCount, pendingBetCount}"
+
   - name: sportsbet_price_slip
     group: sportsbet.account
     capabilities: [sport.prices]

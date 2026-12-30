@@ -92,4 +92,21 @@ against the soft books is the headline use:
   and a generic `eventStats` don't exist (404). `scan …/facet/v1/search` rejects every
   param combination tried (DSC-0024); `ero …/bycompetition` / `…/byeventtype` 404 —
   `bymarket` + `byevent` are the only price endpoints.
-- Account / wagering surfaces — out of scope for a read-only data provider.
+## Account and placement
+
+These tools use Betfair's official Exchange JSON-RPC API. They need
+`BETFAIR_SESSION_TOKEN` and the user's own application key, passed as `appKey`.
+
+| Tool | Method | What it does |
+|---|---|---|
+| `betfair_account_funds` | `getAccountFunds` | Available balance and exposure. |
+| `betfair_current_orders` | `listCurrentOrders` | Unmatched and recent orders. |
+| `betfair_cleared_orders` | `listClearedOrders` | Settled bets. |
+| `betfair_place_orders` | `placeOrders` | Places a real BACK or LAY order. |
+| `betfair_place_bet` | `placeOrders` | Same placement call. `side` is `BACK` or `LAY`. |
+| `betfair_balance` | `getAccountFunds` | Available balance. |
+| `betfair_open_bets` | `listCurrentOrders` | Current orders. |
+| `betfair_cancel_orders` | `cancelOrders` | Cancels the unmatched remainder. Not a cash-out. |
+
+`customerRef` is the idempotency key. Minimum stake is $1. The default approval
+gate applies to place and cancel. Confirm with `betfair_current_orders`.

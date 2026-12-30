@@ -257,7 +257,7 @@ PRESETS: dict[str, list[str]] = {
     "free": ["*"],
     "all": ["*"],
     # The pitch: cross-book price disagreement on AU markets.
-    "au-books": ["sportsbet", "tab", "betr", "pointsbet", "unibet", "entain", "dabble", "betfair"],
+    "au-books": ["sportsbet", "tab", "betr", "pointsbet", "unibet", "entain", "dabble", "betfair", "palmerbet", "picklebet"],
     # Books + exchanges + prediction markets — everything you'd need to price a market.
     "odds": [
         "sportsbet", "tab", "betr", "pointsbet", "unibet", "entain", "dabble",
@@ -270,6 +270,7 @@ PRESETS: dict[str, list[str]] = {
     "racing": [
         "sportsbet.racing", "tab.racing", "betr.racing", "pointsbet.racing",
         "unibet.racing", "fanduel.racing", "entain.*", "racingandsports", "betfair",
+        "palmerbet.racing", "picklebet.racing",
         "puntersedge.racing", "puntersedge.demo",
     ],
     # Exchanges + sharp books + prediction markets: the de-vigged "sharp" side of an arb comparison.

@@ -186,5 +186,26 @@ directly comparable via `list_tools_by_capability`:
   `tab_sgm_price`. All three price a combination you choose, so the same legs can be
   quoted at three books and compared — see `docs/SGM-AND-PLACEMENT-SCOPE.md`.
 
+## Account and placement
+
+These tools need `POINTSBET_ACCESS_TOKEN`. Token refresh is protected by the
+site's bot check and is not automated.
+
+| Tool | Call | What it does |
+|---|---|---|
+| `pointsbet_balance` | `GET /api/v2/accounts/user/summary` | Wallet. `balances.available` is spendable. |
+| `pointsbet_pending_bets` | `GET /api/bethistory/v2/pendingbets` | Open bets. Confirm a placement here. |
+| `pointsbet_open_bets` | `GET /api/bethistory/v2/pendingbets` | Open bets. |
+| `pointsbet_bet_history` | `GET /api/v2/betinfo/v4/settledBets/...` | Settled bets. |
+| `pointsbet_srm_price` | `POST /api/v2/srm/price` | Prices a same-race multi. Does not stake. |
+| `pointsbet_settled_bets` | `GET /api/v2/betinfo/v4/settledBets/{page}/{limit}/{startingAtTs}/{endingAtTs}` | Settled bets. |
+| `pointsbet_place_bet` | `POST /api/betting/v1/bets` | Places a real bet. Stake is in cents. |
+
+Price a same-game multi with `pointsbet_sgm_price` before placing it. Leave
+`acceptPriceChangeStatus` as `Manual` so a moved price is refused. `comboType`
+`single` covers one selection or one SGM; `multi` is a multi across events.
+Never retry a timeout — confirm with `pointsbet_pending_bets`. Cash-out is not
+exposed. The default approval gate applies.
+
 See [`examples/comparator-prompt.md`](../examples/comparator-prompt.md) for a
 worked cross-book odds comparison.

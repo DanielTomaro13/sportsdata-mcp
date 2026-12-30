@@ -346,6 +346,9 @@ class Param(BaseModel):
     # identifier (it becomes the tool's signature param), but some APIs use names
     # that aren't (X's `tweet.fields`). Query/header building sends `api_name`.
     api_name: str | None = None
+    # `indexed` expands a list of objects into query keys `name[i][field]`.
+    # Dabble's SGM pricer wants marketItems[0][marketId]=… rather than a JSON blob.
+    expand: Literal["indexed"] | None = None
 
     @property
     def wire_name(self) -> str:

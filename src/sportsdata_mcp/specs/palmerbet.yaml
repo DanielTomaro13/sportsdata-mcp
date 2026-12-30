@@ -1,0 +1,193 @@
+spec_version: 1
+
+# Palmerbet (Australia) — BettingEdge platform. Public racing fixtures need no
+# login. Account and placement need the user's own bearer token.
+
+provider:
+  id: palmerbet
+  display_name: "Palmerbet (Australia)"
+  region: [AU]
+  doc_url: "https://github.com/DanielTomaro13/sportsdata-mcp/blob/main/documentation/Palmerbet.md"
+  base_urls:
+    fixtures: https://fixture.palmerbet.online
+    accounting: https://accounting-03.palmerbet.online
+    pricing: https://pricing.palmerbet.online:9698
+  default_headers:
+    User-Agent: "Mozilla/5.0 (compatible; sportsdata-mcp/0.1)"
+    Accept: "application/json"
+    Origin: https://www.palmerbet.com
+    Referer: https://www.palmerbet.com/
+  auth:
+    default:
+      type: none
+    account:
+      type: static_header
+      header: Authorization
+      value_prefix: "Bearer "
+      env: PALMERBET_ACCESS_TOKEN
+      optional: true
+      required_for_access: true
+  defaults:
+    rate_limit_rps: 1
+    request_timeout_seconds: 30
+    retry_statuses: [500, 502, 503]
+    max_retries: 1
+    retry_backoff_seconds: 1.0
+
+endpoints:
+  - name: palmerbet_next_to_jump
+    group: palmerbet.racing
+    capabilities: [racing.next_to_jump]
+    summary: "Palmerbet races about to jump, every code."
+    base: fixtures
+    path: /fixtures/racing/nexttojump
+    auth: default
+    params:
+      - { name: channel, in: query, type: string, default: website, description: "Leave as website." }
+      - { name: pageSize, in: query, type: integer, default: 25, description: "How many races." }
+    response_hint: "{races:[{eventId, number, title, status, venue, startTime, raceType}]}"
+
+  - name: palmerbet_meetings
+    group: palmerbet.racing
+    capabilities: [racing.meetings_by_date]
+    summary: "Palmerbet meetings for one date and racing code."
+    base: fixtures
+    path: /fixtures/racing/{date}/{raceType}
+    auth: default
+    params:
+      - { name: date, in: path, type: string, required: true, description: "Date YYYY-MM-DD in the site's Australian day." }
+      - { name: raceType, in: path, type: string, required: true, enum: [HorseRacing, GreyhoundRacing, HarnessRacing], description: "Racing code." }
+      - { name: channel, in: query, type: string, default: website, description: "Leave as website." }
+    response_hint: "{meetings:[{venue:{id, title}, country, races:[{eventId, number, status, startTime}]}]}"
+    examples:
+      - description: "Horse meetings on a date"
+        params: { date: "{{today}}", raceType: "HorseRacing" }
+
+  - name: palmerbet_race
+    group: palmerbet.racing
+    capabilities: [racing.race_card]
+    summary: "One Palmerbet race: runners, win/place market ids, and status. Market ids are what a bet names."
+    base: fixtures
+    path: /fixtures/racing/{date}/{raceType}/{venue}/{raceNumber}
+    auth: default
+    # Live race card. Prices move while the race is open.
+    never_cache: true
+    params:
+      - { name: date, in: path, type: string, required: true, description: "Date YYYY-MM-DD." }
+      - { name: raceType, in: path, type: string, required: true, enum: [HorseRacing, GreyhoundRacing, HarnessRacing], description: "Racing code." }
+      - { name: venue, in: path, type: string, required: true, description: "Venue title as the meetings feed spells it, upper case for the path." }
+      - { name: raceNumber, in: path, type: integer, required: true, description: "Race number." }
+      - { name: channel, in: query, type: string, default: website, description: "Leave as website." }
+    response_hint: "{race:{eventId, number, status, runners:[{id, number, name}], markets:[{id, title, type}]}}"
+
+  - name: palmerbet_market
+    group: palmerbet.racing
+    capabilities: [sport.prices]
+    summary: "Palmerbet prices for one market. Outcome ids are what a bet names. Fixed.current is the book's price."
+    base: fixtures
+    path: /fixtures/racing/{raceType}/markets/{marketId}
+    auth: default
+    # Live market prices. A cached quote would compare a number against itself.
+    never_cache: true
+    params:
+      - { name: raceType, in: path, type: string, required: true, enum: [HorseRacing, GreyhoundRacing, HarnessRacing], description: "Racing code." }
+      - { name: marketId, in: path, type: string, required: true, description: "Market UUID from palmerbet_race." }
+      - { name: channel, in: query, type: string, default: website, description: "Leave as website." }
+    response_hint: "{market:{outcomes:[{id, runnerNumber, title, prices:[{name, priceSnapshot:{current}}]}]}}"
+
+  - name: palmerbet_sgm_price
+    group: palmerbet.racing
+    capabilities: [sport.same_game_multi, sport.prices]
+    method: POST
+    read_only: true
+    summary: "PRICE a Palmerbet same-game or same-match multi. Does not place a bet. The sports pricer is POST /{sportType}/price on the pricing host."
+    base: pricing
+    path: /{sportType}/price
+    auth: default
+    never_cache: true
+    params:
+      - { name: sportType, in: path, type: string, required: true, description: "Sport path segment, e.g. Basketball or HorseRacing." }
+      - { name: body, in: body, type: object, required: true, description: "Pricing body: {markets:[{id, name, outcomes:[{price, title}]}], legs:[{title, marketId}]}." }
+    response_hint: "Palmerbet's own combination price. A 400 names the refused market. This is a quote, not a bet."
+
+  - name: palmerbet_srm_price
+    group: palmerbet.racing
+    capabilities: [racing.same_race_multi, sport.prices]
+    method: POST
+    read_only: true
+    summary: "PRICE a Palmerbet same-race multi or certified price. Does not place a bet. Needs PALMERBET_ACCESS_TOKEN."
+    base: pricing
+    path: /{sportType}/price
+    auth: account
+    # Certified combination price. Never serve a previous quote from cache.
+    never_cache: true
+    params:
+      - { name: sportType, in: path, type: string, required: true, description: "HorseRacing, GreyhoundRacing or HarnessRacing." }
+      - { name: body, in: body, type: object, required: true, description: "The pricing request, sent as the whole body. Use the market and outcome ids from palmerbet_market." }
+    response_hint: "Certified price for the combination. A refusal is not a price of zero."
+
+  - name: palmerbet_balance
+    group: palmerbet.account
+    capabilities: []
+    summary: "Your Palmerbet wallet balance. userId is the BettingEdge user id from your token. Needs PALMERBET_ACCESS_TOKEN."
+    base: accounting
+    path: /users/{userId}/balance
+    auth: account
+    params:
+      - { name: userId, in: path, type: string, required: true, description: "Your BettingEdge user id." }
+      - { name: channel, in: query, type: string, default: website, description: "Leave as website." }
+    response_hint: "{userBalance:{walletAccount:{balance}}}"
+
+  - name: palmerbet_bet_history
+    group: palmerbet.account
+    capabilities: []
+    summary: "Your Palmerbet bets. The transaction id is the bet id. Needs PALMERBET_ACCESS_TOKEN."
+    base: accounting
+    path: /transactions
+    auth: account
+    params:
+      - { name: channel, in: query, type: string, default: website, description: "Leave as website." }
+      - { name: pageSize, in: query, type: integer, default: 25, description: "Page size." }
+      - { name: orderby, in: query, api_name: "$orderby", type: string, default: "timestamp desc", description: "Newest first." }
+      - { name: filter, in: query, api_name: "$filter", type: string, required: true, description: "OData filter for your own bets. Pending bets also filter payload/bet/status to Accepted." }
+    response_hint: "{transactions:[{id, description, amount, payload:{bet:{status, type, legs}}}]}"
+
+  - name: palmerbet_bet_status
+    group: palmerbet.account
+    capabilities: []
+    summary: "Read one Palmerbet bet back by id. Placement answers 202 Processing; this is how you confirm it was Accepted."
+    base: accounting
+    path: /bets/{betId}
+    auth: account
+    params:
+      - { name: betId, in: path, type: string, required: true, description: "Bet / transaction id from palmerbet_place_bet." }
+      - { name: channel, in: query, type: string, default: website, description: "Leave as website." }
+    response_hint: "{transaction:{id, payload:{bet:{status}}}}. Accepted means the bet is on."
+
+  - name: palmerbet_place_bet
+    group: palmerbet.write
+    capabilities: []
+    method: POST
+    summary: "PLACE A REAL BET WITH REAL MONEY on your own Palmerbet account. Irreversible. Send the price you confirmed. A same-race multi uses type SameRaceMulti. Needs PALMERBET_ACCESS_TOKEN."
+    base: accounting
+    path: /bets
+    auth: account
+    params:
+      - { name: channel, in: query, type: string, default: website, description: "Leave as website." }
+      - { name: apiVersion, in: header, api_name: Api-Version, type: string, default: "2.0", description: "Placement API version. Leave as 2.0." }
+      - { name: bets, in: body, type: json, required: true, description: '[{amount, type: Single|Multi|SameRaceMulti, referenceId, legs:[{market:{id, numberOfOutcomes}, event:{id, numberOfPlacings, sportType}, outcomes:[{id, product:"Fixed", price}]}]}]. amount is dollars. price is the confirmed decimal price. referenceId is a fresh client UUID.' }
+      - { name: channelBody, in: body, api_name: channel, type: string, default: website, description: "Body channel. Leave as website." }
+      - { name: userAccountNumber, in: body, type: string, required: true, description: "Your own Palmerbet account number." }
+    response_hint: "HTTP 202 {transactions:[{id, payload:{bet:{status: Processing}}}]}. Read palmerbet_bet_status until Accepted — confirm the bet, do not treat 202 as proof. acct-bet-013 means the price changed. NEVER retry a timeout — read the bet back by id."
+    examples:
+      - description: "Shape of a win single — replace ids and price from the live card"
+        params:
+          userAccountNumber: "your-account"
+          bets:
+            - amount: 1
+              type: "Single"
+              referenceId: "00000000-0000-0000-0000-000000000001"
+              legs:
+                - market: { id: "market-id", numberOfOutcomes: 8 }
+                  event: { id: "event-id", numberOfPlacings: 3, sportType: "HorseRacing" }
+                  outcomes: [{ id: "outcome-id", product: "Fixed", price: 2.6 }]

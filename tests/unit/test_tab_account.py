@@ -149,7 +149,14 @@ def test_only_the_two_account_tools_use_the_account_tier(spec):
     """Every other TAB tool is anonymous or on the public data tier. One quietly moved
     onto the account tier would demand a credential from installs that never needed one."""
     assert {e.name for e in spec.endpoints if e.auth == "account"} == {
-        "tab_place_bet", "tab_price_slip"}
+        "tab_place_bet",
+        "tab_price_slip",
+        "tab_balance",
+        "tab_pending_bets",
+        "tab_bet_history",
+        "tab_open_bets",
+        "tab_cashout_offers",
+    }
 
 
 def test_the_jurisdiction_still_nests_into_clientDetails(eps):

@@ -128,4 +128,10 @@ def test_the_residual_auth_uncertainty_is_flagged(spec):
 
 def test_only_the_placement_uses_the_account_tier(spec):
     """Every other Entain tool is anonymous and must stay that way."""
-    assert {e.name for e in spec.endpoints if e.auth == "account"} == {"entain_place_bet"}
+    assert {e.name for e in spec.endpoints if e.auth == "account"} == {
+        "entain_place_bet",
+        "entain_balance",
+        "entain_pending_bet_count",
+        "entain_bet_history",
+        "entain_open_bets",
+    }

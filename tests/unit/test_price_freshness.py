@@ -67,8 +67,12 @@ def test_the_get_pricers_declare_it_explicitly(endpoints, name):
 #: Racing DISCOVERY endpoints (tab_racing_meetings, dabble_active_competitions, …) keep
 #: the cache deliberately — they change per day, not per second.
 RACING_PRICE_ENDPOINTS = [
-    "dabble_competition_fixtures", "dabble_fixture_details", "entain_racing_racecard",
+    "dabble_competition_fixtures", "dabble_fixture_details", "dabble_race_card",
+    "entain_racing_racecard",
     "pointsbet_racing_race", "sportsbet_racecard", "tab_racing_race",
+    "palmerbet_race", "palmerbet_market", "palmerbet_srm_price",
+    "picklebet_race", "picklebet_race_markets", "picklebet_sgm_price",
+    "dabble_sgm_price", "palmerbet_sgm_price", "pointsbet_srm_price",
     # PuntersEdge is the aggregated form of the same thing: one call returns EVERY
     # book's live price on a race, and `market_percentage` is the arb signal a model
     # re-reads to confirm a move. Cached, that re-read compares a number against

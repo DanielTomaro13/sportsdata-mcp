@@ -29,6 +29,8 @@ provider:
     ips: https://ips.betfair.com.au
     scan: https://scan-inbf.betfair.com.au
     cos: https://cos.betfair.com.au
+    betting: https://api.betfair.com.au
+    accountapi: https://api.betfair.com.au
   default_headers:
     User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     Accept: "application/json, text/plain, */*"
@@ -38,6 +40,14 @@ provider:
   auth:
     default:
       type: none
+    # Session token from the user's own Betfair login. The app key is supplied per
+    # call as X-Application — it is the user's developer key, not a shared secret.
+    account:
+      type: static_header
+      header: X-Authentication
+      env: BETFAIR_SESSION_TOKEN
+      optional: true
+      required_for_access: true
   defaults:
     rate_limit_rps: 5
     request_timeout_seconds: 30
@@ -196,3 +206,159 @@ endpoints:
       - { name: _ak, in: query, type: string, default: "nzIFcwyWhrlwYMrh", description: "Public web app key." }
       - { name: alt, in: query, type: string, default: json, description: "Response format." }
     response_hint: "[{eventId, startTime, state:{score:{...}}, broadcast:{...}}]  (top-level array)"
+
+  - name: betfair_balance
+    group: betfair.account
+    capabilities: []
+    method: POST
+    read_only: true
+    summary: "Your Betfair available-to-bet balance. Same call as betfair_account_funds."
+    base: accountapi
+    path: /exchange/account/json-rpc/v1
+    auth: account
+    params:
+      - { name: appKey, in: header, api_name: X-Application, type: string, required: true, description: "Your Betfair application key." }
+      - { name: jsonrpc, in: body, type: string, default: "2.0", description: "JSON-RPC version." }
+      - { name: method, in: body, type: string, default: "AccountAPING/v1.0/getAccountFunds", description: "Leave as getAccountFunds." }
+      - { name: params, in: body, type: json, default: {}, description: "Empty object." }
+      - { name: id, in: body, type: integer, default: 1, description: "JSON-RPC id." }
+    response_hint: "{result:{availableToBetBalance, exposure}}"
+
+  - name: betfair_open_bets
+    group: betfair.account
+    capabilities: []
+    method: POST
+    read_only: true
+    summary: "Your current Betfair orders. Same call as betfair_current_orders."
+    base: betting
+    path: /exchange/betting/json-rpc/v1
+    auth: account
+    params:
+      - { name: appKey, in: header, api_name: X-Application, type: string, required: true, description: "Your Betfair application key." }
+      - { name: jsonrpc, in: body, type: string, default: "2.0", description: "JSON-RPC version." }
+      - { name: method, in: body, type: string, default: "SportsAPING/v1.0/listCurrentOrders", description: "Leave as listCurrentOrders." }
+      - { name: params, in: body, type: json, default: {}, description: "Optional filters." }
+      - { name: id, in: body, type: integer, default: 1, description: "JSON-RPC id." }
+    response_hint: "{result:{currentOrders:[…]}}"
+
+  - name: betfair_account_funds
+    group: betfair.account
+    capabilities: []
+    method: POST
+    read_only: true
+    summary: "Your Betfair available-to-bet balance and exposure. Needs BETFAIR_SESSION_TOKEN and your app key."
+    base: accountapi
+    path: /exchange/account/json-rpc/v1
+    auth: account
+    params:
+      - { name: appKey, in: header, api_name: X-Application, type: string, required: true, description: "Your Betfair application key." }
+      - { name: jsonrpc, in: body, type: string, default: "2.0", description: "JSON-RPC version." }
+      - { name: method, in: body, type: string, default: "AccountAPING/v1.0/getAccountFunds", description: "Leave as the funds method." }
+      - { name: params, in: body, type: json, default: {}, description: "Empty object for getAccountFunds." }
+      - { name: id, in: body, type: integer, default: 1, description: "JSON-RPC id." }
+    response_hint: "{result:{availableToBetBalance, exposure, retainedCommission, exposureLimit}}"
+
+  - name: betfair_current_orders
+    group: betfair.account
+    capabilities: []
+    method: POST
+    read_only: true
+    summary: "Your unmatched and recently matched Betfair orders. Needs BETFAIR_SESSION_TOKEN."
+    base: betting
+    path: /exchange/betting/json-rpc/v1
+    auth: account
+    params:
+      - { name: appKey, in: header, api_name: X-Application, type: string, required: true, description: "Your Betfair application key." }
+      - { name: jsonrpc, in: body, type: string, default: "2.0", description: "JSON-RPC version." }
+      - { name: method, in: body, type: string, default: "SportsAPING/v1.0/listCurrentOrders", description: "Leave as listCurrentOrders." }
+      - { name: params, in: body, type: json, default: {}, description: "Optional filters: marketIds, orderProjection, fromRecord, recordCount." }
+      - { name: id, in: body, type: integer, default: 1, description: "JSON-RPC id." }
+    response_hint: "{result:{currentOrders:[{betId, marketId, selectionId, side, priceSize, status}]}}"
+
+  - name: betfair_cleared_orders
+    group: betfair.account
+    capabilities: []
+    method: POST
+    read_only: true
+    summary: "Your settled Betfair bets. Needs BETFAIR_SESSION_TOKEN."
+    base: betting
+    path: /exchange/betting/json-rpc/v1
+    auth: account
+    params:
+      - { name: appKey, in: header, api_name: X-Application, type: string, required: true, description: "Your Betfair application key." }
+      - { name: jsonrpc, in: body, type: string, default: "2.0", description: "JSON-RPC version." }
+      - { name: method, in: body, type: string, default: "SportsAPING/v1.0/listClearedOrders", description: "Leave as listClearedOrders." }
+      - { name: params, in: body, type: json, required: true, description: "{betStatus: SETTLED|VOIDED|LAPSED|CANCELLED, settledDateRange?: {from, to}}." }
+      - { name: id, in: body, type: integer, default: 1, description: "JSON-RPC id." }
+    response_hint: "{result:{clearedOrders:[{betId, marketId, selectionId, priceMatched, sizeSettled, profit}]}}"
+
+  - name: betfair_place_bet
+    group: betfair.write
+    capabilities: []
+    method: POST
+    summary: "PLACE A REAL EXCHANGE BET WITH REAL MONEY on your own Betfair account. side BACK backs a selection; side LAY lays it. Irreversible. Same contract as betfair_place_orders."
+    base: betting
+    path: /exchange/betting/json-rpc/v1
+    auth: account
+    params:
+      - { name: appKey, in: header, api_name: X-Application, type: string, required: true, description: "Your Betfair application key." }
+      - { name: jsonrpc, in: body, type: string, default: "2.0", description: "JSON-RPC version." }
+      - { name: method, in: body, type: string, default: "SportsAPING/v1.0/placeOrders", description: "Leave as placeOrders." }
+      - { name: params, in: body, type: json, required: true, description: "{marketId, customerRef, instructions:[{selectionId, handicap:0, side: BACK|LAY, orderType: LIMIT, limitOrder:{size, price, persistenceType: LAPSE|PERSIST}}]}. LAY size is the backer's stake; liability is size times (price - 1). Minimum stake $1." }
+      - { name: id, in: body, type: integer, default: 1, description: "JSON-RPC id." }
+    response_hint: "{result:{status, instructionReports:[{status, betId, sizeMatched}]}}. Confirm with betfair_current_orders. Do not retry a timeout with a new customerRef."
+    examples:
+      - description: "Shape of a $2 LAY — replace ids and price from the live market"
+        params:
+          appKey: "YOUR_APP_KEY"
+          params:
+            marketId: "1.1"
+            customerRef: "lay-1"
+            instructions:
+              - { selectionId: 1, handicap: 0, side: "LAY", orderType: "LIMIT", limitOrder: { size: 2, price: 3.0, persistenceType: "LAPSE" } }
+
+  - name: betfair_place_orders
+    group: betfair.write
+    capabilities: []
+    method: POST
+    summary: "PLACE A REAL EXCHANGE BET WITH REAL MONEY on your own Betfair account, BACK or LAY. Irreversible. customerRef is the idempotency key — reuse the SAME ref only to ask whether a timed-out order landed."
+    base: betting
+    path: /exchange/betting/json-rpc/v1
+    auth: account
+    params:
+      - { name: appKey, in: header, api_name: X-Application, type: string, required: true, description: "Your Betfair application key." }
+      - { name: jsonrpc, in: body, type: string, default: "2.0", description: "JSON-RPC version." }
+      - { name: method, in: body, type: string, default: "SportsAPING/v1.0/placeOrders", description: "Leave as placeOrders." }
+      - { name: params, in: body, type: json, required: true, description: "{marketId, customerRef, instructions:[{selectionId, handicap:0, side: BACK|LAY, orderType: LIMIT, limitOrder:{size, price, persistenceType: LAPSE|PERSIST}}]}. Minimum stake $1. customerRef max 32 chars, fresh per intended order." }
+      - { name: id, in: body, type: integer, default: 1, description: "JSON-RPC id." }
+    response_hint: "{result:{status, marketId, instructionReports:[{status, betId, averagePriceMatched, sizeMatched}]}}. SUCCESS with a betId means the order was accepted. Confirm with betfair_current_orders. Do not invent a new customerRef to retry a timeout."
+    examples:
+      - description: "Shape of a $1 BACK limit order — replace ids and price from the live market"
+        params:
+          appKey: "YOUR_APP_KEY"
+          params:
+            marketId: "1.1"
+            customerRef: "order-1"
+            instructions:
+              - { selectionId: 1, handicap: 0, side: "BACK", orderType: "LIMIT", limitOrder: { size: 1, price: 2.0, persistenceType: "LAPSE" } }
+
+  - name: betfair_cancel_orders
+    group: betfair.write
+    capabilities: []
+    method: POST
+    summary: "CANCEL unmatched Betfair exchange orders on your own account. This changes a live order. It is not a cash-out of a matched bet."
+    base: betting
+    path: /exchange/betting/json-rpc/v1
+    auth: account
+    params:
+      - { name: appKey, in: header, api_name: X-Application, type: string, required: true, description: "Your Betfair application key." }
+      - { name: jsonrpc, in: body, type: string, default: "2.0", description: "JSON-RPC version." }
+      - { name: method, in: body, type: string, default: "SportsAPING/v1.0/cancelOrders", description: "Leave as cancelOrders." }
+      - { name: params, in: body, type: json, required: true, description: "{marketId, instructions:[{betId, sizeReduction?}]} . Omit sizeReduction to cancel the unmatched remainder." }
+      - { name: id, in: body, type: integer, default: 1, description: "JSON-RPC id." }
+    response_hint: "{result:{status, instructionReports:[{status, sizeCancelled}]}}. Confirm with betfair_current_orders."
+    examples:
+      - description: "Cancel one unmatched order"
+        params:
+          appKey: "YOUR_APP_KEY"
+          params: { marketId: "1.1", instructions: [{ betId: "1" }] }

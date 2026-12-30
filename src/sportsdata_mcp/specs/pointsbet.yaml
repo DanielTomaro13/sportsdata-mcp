@@ -24,6 +24,15 @@ provider:
   auth:
     default:
       type: none
+    # Access token from the user's own PointsBet login. Refresh is Kasada-protected
+    # and is not automated; the user supplies a current access token.
+    account:
+      type: static_header
+      header: Authorization
+      value_prefix: "Bearer "
+      env: POINTSBET_ACCESS_TOKEN
+      optional: true
+      required_for_access: true
   # The SGM pricer refuses in HTTP 200: {"success":false,"price":0,"message":"..."}.
   # `price: 0` is the reason this is declared. It sits in the field a caller asked for,
   # so a refusal reads as a quote of zero rather than as a refusal — the silent-wrong
@@ -352,6 +361,101 @@ endpoints:
     examples:
       - description: "Welcome promo splash"
         params: {code: "WELCOME"}
+
+  # ─── pointsbet.account / pointsbet.write ───────────────────────────────
+  - name: pointsbet_balance
+    group: pointsbet.account
+    capabilities: []
+    summary: "Your PointsBet wallet. `balances.available` is the spendable balance. Needs POINTSBET_ACCESS_TOKEN."
+    base: default
+    path: /api/v2/accounts/user/summary
+    auth: account
+    response_hint: "{balances:{available, balance, withdrawable, credit, timestamp}}"
+
+  - name: pointsbet_srm_price
+    group: pointsbet.racing
+    capabilities: [racing.same_race_multi, sport.prices]
+    method: POST
+    read_only: true
+    summary: "PRICE a PointsBet same-race multi. Does not place a bet. POST /api/v2/srm/price."
+    base: default
+    path: /api/v2/srm/price
+    auth: default
+    never_cache: true
+    params:
+      - { name: eventId, in: body, type: integer, required: true, description: "Race id." }
+      - { name: selections, in: body, type: json, required: true, description: "Runner numbers by position: {top1:[n], top2:[n], top3:[n], top4:[n]}. top1 is the winner." }
+    response_hint: "{success, price, message, errorCode}. success false is a refusal, not a price of zero to bet."
+
+  - name: pointsbet_open_bets
+    group: pointsbet.account
+    capabilities: []
+    summary: "Your open PointsBet bets. Needs POINTSBET_ACCESS_TOKEN."
+    base: default
+    path: /api/bethistory/v2/pendingbets
+    auth: account
+    response_hint: "Pending bets. Confirm stake and price."
+
+  - name: pointsbet_bet_history
+    group: pointsbet.account
+    capabilities: []
+    summary: "Your settled PointsBet bets. Needs POINTSBET_ACCESS_TOKEN."
+    base: default
+    path: /api/v2/betinfo/v4/settledBets/{page}/{limit}/{startingAtTs}/{endingAtTs}
+    auth: account
+    params:
+      - { name: page, in: path, type: integer, required: true, description: "Page number." }
+      - { name: limit, in: path, type: integer, required: true, description: "Page size." }
+      - { name: startingAtTs, in: path, type: integer, required: true, description: "Window start, Unix seconds." }
+      - { name: endingAtTs, in: path, type: integer, required: true, description: "Window end, Unix seconds." }
+    response_hint: "Settled bet rows."
+
+  - name: pointsbet_pending_bets
+    group: pointsbet.account
+    capabilities: []
+    summary: "Your open PointsBet bets. Use this to confirm a placement landed. Needs POINTSBET_ACCESS_TOKEN."
+    base: default
+    path: /api/bethistory/v2/pendingbets
+    auth: account
+    response_hint: "Pending bets: globalBetId, receiptId, stakeInCents, status, subBets. Confirm the stake and price, not merely that a row exists."
+
+  - name: pointsbet_settled_bets
+    group: pointsbet.account
+    capabilities: []
+    summary: "Your settled PointsBet bets for a time window. Needs POINTSBET_ACCESS_TOKEN."
+    base: default
+    path: /api/v2/betinfo/v4/settledBets/{page}/{limit}/{startingAtTs}/{endingAtTs}
+    auth: account
+    params:
+      - { name: page, in: path, type: integer, required: true, description: "Page number, starting at 1." }
+      - { name: limit, in: path, type: integer, required: true, description: "Page size. The site uses 10." }
+      - { name: startingAtTs, in: path, type: integer, required: true, description: "Window start, Unix seconds." }
+      - { name: endingAtTs, in: path, type: integer, required: true, description: "Window end, Unix seconds." }
+    response_hint: "Settled rows with globalBetId, stakeInCents, status Won|Lost|Void, payout, subBets."
+
+  - name: pointsbet_place_bet
+    group: pointsbet.write
+    capabilities: []
+    method: POST
+    summary: "PLACE A REAL BET WITH REAL MONEY on your own PointsBet account. Irreversible. Price the selection first (card or pointsbet_sgm_price) and send acceptPriceChangeStatus Manual so a moved price is refused."
+    base: default
+    path: /api/betting/v1/bets
+    auth: account
+    params:
+      - { name: acceptPriceChangeStatus, in: body, type: string, default: Manual, enum: [Manual, AcceptAll], description: "Manual refuses a moved price. Leave Manual unless the user explicitly accepts changes." }
+      - { name: comboType, in: body, type: string, default: single, enum: [single, multi], description: "single for one selection or one same-game multi; multi for a multi across events." }
+      - { name: channelId, in: body, type: string, default: web, description: "Required by the book. Leave as web." }
+      - { name: placementRequestId, in: body, type: string, required: true, description: "Fresh client id for this attempt. Do not reuse it to retry a timed-out placement." }
+      - { name: stakeInCents, in: body, type: integer, required: true, description: "Stake in CENTS. 50 = $0.50, the minimum." }
+      - { name: subBets, in: body, type: json, required: true, description: 'Selections. Racing single: [{subBetType: RacingFixedWin|RacingFixedPlace, source: "TBS", price, optionId}]. Sports SGM: [{subBetType: SameGameMulti, price, optionIds or legs as the price call returned}]. optionId for racing is the runnerId RS:{raceId}/{n}.' }
+    response_hint: "Placement answer with receiptId, globalBetId, stakeInCents, status accepted|stake_reduced. A 400 with code 2103 is a price change. NEVER retry a timeout — confirm with pointsbet_pending_bets."
+    examples:
+      - description: "Shape of a minimum racing single — replace ids and price from the live card"
+        params:
+          placementRequestId: "00000000-0000-0000-0000-000000000001"
+          stakeInCents: 50
+          subBets:
+            - { subBetType: "RacingFixedWin", source: "TBS", price: 2.0, optionId: "RS:1/1" }
 
 dispatchers:
   # ─── pointsbet.content — static CMS / navigation assets ────────────────

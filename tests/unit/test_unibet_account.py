@@ -160,3 +160,14 @@ def test_validate_does_not_echo_a_price_and_says_so(validate):
 def test_validate_success_is_the_string_SUCCESS(validate):
     hint = validate.response_hint or ""
     assert "SUCCESS" in hint and "validSession" in hint
+
+
+def test_coupon_body_is_sent_as_the_coupon_not_wrapped(spec):
+    """A single body param typed json is nested under its name. The Kambi wire body IS
+    the coupon, so these params must unwrap."""
+    from sportsdata_mcp.registry import _build_body
+
+    coupon = {"couponRows": [{"index": 0}], "bets": [{"eachWay": False}]}
+    for name in ("unibet_validate_coupon", "unibet_place_bet"):
+        ep = next(e for e in spec.endpoints if e.name == name)
+        assert _build_body(ep, {"body": coupon}) == coupon

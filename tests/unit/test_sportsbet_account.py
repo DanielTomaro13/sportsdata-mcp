@@ -160,13 +160,15 @@ def test_the_account_tier_is_optional_so_keyless_installs_still_work(spec):
 
 
 @pytest.mark.parametrize("name", ["sportsbet_place_bet", "sportsbet_price_slip",
-                                  "sportsbet_bet_history"])
+                                  "sportsbet_bet_history", "sportsbet_balance",
+                                  "sportsbet_open_bets"])
 def test_account_tools_use_the_account_tier(eps, name):
     assert eps[name].auth == "account"
 
 
 @pytest.mark.parametrize("name", ["sportsbet_place_bet", "sportsbet_price_slip",
-                                  "sportsbet_bet_history"])
+                                  "sportsbet_bet_history", "sportsbet_balance",
+                                  "sportsbet_open_bets"])
 def test_account_tools_send_sportsbets_required_headers(eps, name):
     """The gateway wants apptoken and customer-id alongside the token. Missing either is
     a 400 that looks like a malformed request rather than an auth failure."""
@@ -178,7 +180,13 @@ def test_no_anonymous_sportsbet_tool_was_switched_to_the_account_tier(spec):
     """The whole rest of this provider works with no credential. A tool quietly moved onto
     the account tier would break every keyless install."""
     account = {e.name for e in spec.endpoints if e.auth == "account"}
-    assert account == {"sportsbet_place_bet", "sportsbet_price_slip", "sportsbet_bet_history"}
+    assert account == {
+        "sportsbet_place_bet",
+        "sportsbet_price_slip",
+        "sportsbet_bet_history",
+        "sportsbet_balance",
+        "sportsbet_open_bets",
+    }
 
 
 # ─── the engine change public clients needed ────────────────────────────

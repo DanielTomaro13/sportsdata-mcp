@@ -8,6 +8,48 @@ Full history is in `git log`; this file covers what a user would notice.
 
 ## Unreleased
 
+## 0.35.0 — 2026-12-30
+
+### Security
+- Real-money bet placement now requires explicit user approval by default.
+  `SPORTSDATA_REQUIRE_BET_APPROVAL` defaults to on. A placement tool returns
+  `approval_required` (or uses MCP elicitation) and does not call the bookmaker
+  until the user confirms. Set the env var to `false` to opt out.
+- `entain_graphql_call` refuses GraphQL mutations. The tool is annotated
+  read-only, and the catalogue includes account mutations that must not run
+  through it.
+- Unibet coupon tools now send the coupon as the request body. They previously
+  wrapped it as `{"body": ...}`, which does not match the verified Kambi contract.
+
+### Added
+- Placement, balance and bet-history tools for BetR, PointsBet, Dabble,
+  Palmerbet, Picklebet and Betfair. Existing Sportsbet, TAB and Entain account
+  reads gained balance / pending / history where those calls were missing.
+- SGM and multi placement use the same place tools as singles (`betType`,
+  `comboType`, `SameGameMultis`, `SameRaceMulti`). Dabble has a dry-run
+  `dabble_validate_bet`. Palmerbet has `palmerbet_srm_price`.
+- New providers: Palmerbet and Picklebet (public racing reads plus account
+  tools behind user-supplied tokens).
+
+### Stable names for sportsdata-agents
+- Approval setting: `SPORTSDATA_REQUIRE_BET_APPROVAL` (default on; only an explicit
+  `false` opts out; unrecognised values fail closed).
+- Confirm argument on every bet write: `confirmation_token`.
+- Status tool: `sportsdata_bet_approval_status`.
+- New write tools: `betr_place_bet`, `pointsbet_place_bet`, `dabble_place_bet`,
+  `palmerbet_place_bet`, `picklebet_place_bet`, `betfair_place_orders`,
+  `betfair_place_bet` (BACK or LAY), `betfair_cancel_orders`.
+- Price requests: `dabble_sgm_price`, `palmerbet_sgm_price`, `picklebet_sgm_price`,
+  `pointsbet_srm_price`.
+- Open-bet and balance aliases the agents gateway looks up, including
+  `sportsbet_open_bets`, `tab_open_bets`, `entain_open_bets`, `betr_open_bets`,
+  `pointsbet_open_bets`, `dabble_open_bets`, `betfair_balance`, `betfair_open_bets`.
+- Cash-out quotes only, where the read path is known: `tab_cashout_offers`,
+  `betr_cashout_quote`, `picklebet_cashout_quote`, plus the existing `betfair_cashout`.
+  Cash-out execution is not shipped: the write bodies were not captured.
+- Existing write tools, unchanged names: `sportsbet_place_bet`, `tab_place_bet`,
+  `entain_place_bet`, `unibet_place_bet`.
+
 ## 0.34.0 — 2026-12-30
 
 ### Fixed

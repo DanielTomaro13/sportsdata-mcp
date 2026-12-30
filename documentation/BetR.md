@@ -179,4 +179,21 @@ books via `list_tools_by_capability`:
   a wrong answer possible — see above.
 - `home/FeatureFlags` (config), `bluebet.azureedge.net/jersey-mapping` (silk images),
   `events.betr.com.au/flags` + Evergage analytics — not sports data.
-- Account / wagering surfaces — out of scope for a read-only data provider.
+## Account and placement
+
+These tools need `BETR_SESSION_ID`, the session id from the user's own BetR login.
+Login itself is Turnstile-protected and is not automated.
+
+| Tool | Call | What it does |
+|---|---|---|
+| `betr_balance` | `GET /UserHeaderV2` | Balance, free bets, pending count. |
+| `betr_bet_history` | `POST /BettingHistory` | Pending and settled bets. Read-only. |
+| `betr_open_bets` | `POST /BettingHistory` | Open bets. |
+| `betr_cashout_quote` | `POST /CashOutBetValue` | Cash-out value only. Does not cash out. The request body was not captured in full; inspect the book's own client before relying on a field name. |
+| `betr_place_bet` | `POST /SubmitBetslip` | Places a real bet. Irreversible. |
+
+`betr_place_bet` is in `betr.write`, which wildcards do not enable. The default
+approval gate applies: the first call does not reach BetR until the user approves.
+Send the confirmed price in `FixedWin` or `FixedPlace`. A same-game multi goes in
+`SameGameMultis`; a multi goes in `Multis`. ErrorNo 2103 means the price moved.
+Never retry a timeout — confirm with `betr_bet_history`. Cash-out is not exposed.

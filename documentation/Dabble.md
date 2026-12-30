@@ -5,8 +5,8 @@ packaged provider spec (`src/sportsdata_mcp/specs/dabble.yaml`). Dabble is an
 Australian social-betting app; this models the **native iOS app's backend**,
 read directly.
 
-> **Unofficial / undocumented.** Re-probed live **2026-06-25**. Read-only odds
-> data — no bet placement (the repo's no-money invariant).
+> **Unofficial / undocumented.** Re-probed live **2026-06-25**. Public odds stay
+> anonymous. Account and placement tools need `DABBLE_ACCESS_TOKEN`.
 
 ## How it works (the scrape)
 
@@ -200,6 +200,26 @@ app, and the one request worth saving.
 own leg prices to a comparison; it cannot contribute its correlation-adjusted
 number, which is the only interesting one. Keep it out of SGM price comparisons
 until the pricer is captured — see `docs/SGM-AND-PLACEMENT-SCOPE.md`.
+
+## Account, quote and placement
+
+| Tool | Call | What it does |
+|---|---|---|
+| `dabble_race_card` | `GET /frontend-api/race-fixtures/{fixtureId}` | One race card. |
+| `dabble_balance` | `GET /balance` | Balance in cents. |
+| `dabble_pending_bets` | `GET /frontend-api/bet/pending/paged` | Open bets. |
+| `dabble_resulted_bets` | `GET /frontend-api/bet/resulted/paged` | Settled bets. |
+| `dabble_validate_bet` | `POST /bets` with `validateOnly: true` | Dry run. Stakes nothing. |
+| `dabble_sgm_price` | `GET /same-game-multi/bet/price` | Prices a same-game multi. Does not stake. |
+| `dabble_open_bets` | `GET /frontend-api/bet/pending/paged` | Open bets. |
+| `dabble_bet_history` | `GET /frontend-api/bet/resulted/paged` | Settled bets. |
+| `dabble_place_bet` | `POST /bets` | Places a real bet. Stake `amount` is cents. |
+
+`betType` is `single`, `sgm` or `multi`. Call `dabble_validate_bet` first and
+check the echoed stake and price. The default approval gate applies to
+`dabble_place_bet`. Never retry a timeout — confirm with `dabble_pending_bets`.
+Cash-out is not exposed. Dabble still has no separate correlation pricer in this
+catalogue; the dry run is the pre-placement check.
 
 **The `product` tag has held through a vendor change.** It keys off Dabble's own
 `isSgmAllowed` / `isSingleAllowed` flags rather than the SGM vendor's naming,
