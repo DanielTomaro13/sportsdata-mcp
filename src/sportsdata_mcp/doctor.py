@@ -204,6 +204,20 @@ async def _probe_endpoint(http: HTTPClient, provider, ep: Endpoint, args: dict, 
         echo(f"  {_GREEN}→ {r.status_code} OK (csv, ~{rows} rows, {size // 1024 or 1} KB){_RESET}")
         return "ok"
 
+    if ep.response_format == "html":
+        from .formulae_html import decode_formulae_html
+
+        try:
+            body = decode_formulae_html(r.text, str(r.url), ep.name)
+        except ToolError as e:
+            echo(f"  {_RED}→ FAIL: {e.message}{_RESET}")
+            return "fail"
+        if body in ({}, []):
+            echo(f"  {_RED}→ FAIL: Formula E HTML parsed to an empty payload{_RESET}")
+            return "fail"
+        echo(f"  {_GREEN}→ {r.status_code} OK ({_payload_shape(body)}, {size // 1024 or 1} KB){_RESET}")
+        return "ok"
+
     if ep.response_format == "xml":
         ctype = r.headers.get("content-type", "")
         if "xml" not in ctype and not r.text.lstrip().startswith("<"):

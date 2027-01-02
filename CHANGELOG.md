@@ -8,6 +8,11 @@ Full history is in `git log`; this file covers what a user would notice.
 
 ## Unreleased
 
+- Drift fixes, 2027-01-02: ESPN search now sends a default query, LaLiga ships the
+  rotated public subscription key, Polymarket trades and holders use Data API v2,
+  and Formula E reads the official site HTML after the Pulselive JSON host stopped
+  answering. BartTorvik, Palmerbet, PointsBet and UFC are listed as cloud-IP blocks.
+
 ## 0.35.0 — 2026-12-30
 
 ### Security

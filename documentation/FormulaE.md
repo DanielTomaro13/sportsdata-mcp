@@ -1,17 +1,19 @@
 # Formula E API Documentation
 
-Reference for **`api.formula-e.pulselive.com/formula-e/v1`** — the official API behind
-fiaformulae.com. The all-electric championship from its first season (2014-15). No key.
-Probed live 2026-08-10.
+Reference for the official Formula E pages on **`www.fiaformulae.com`**. The
+all-electric championship from its first season (2014-15). No key.
+Probed live 2027-01-02.
 
-> **Unofficial and undocumented**, same as [MotoGP](MotoGP.md) — both run on the
-> Pulselive platform and are the sites' own backends.
+> The previous JSON host, `api.formula-e.pulselive.com`, stopped completing TLS.
+> The site now server-renders seasons, calendars and standings. The tools parse
+> that HTML and still return JSON.
 
 ## Championship, not season
 
-Formula E calls a season a **championship**, each with a uuid. There is **no
-`/seasons` endpoint** (verified 404), so `formulae_championships` is always the first
-call and every other tool takes its `championshipId`.
+A season id is the site's numeric season (`12` = S12 / 2026). The old championship
+uuids retired with the JSON API. `formulae_championships` is always the first
+call and every other tool takes its `championshipId`. A race id is
+`{season}/{round-slug}`, for example `12/17-london`.
 
 Each championship carries `status`: `Past`, `Live` or `Future` — useful for picking a
 completed season when you want stable data.
@@ -34,36 +36,25 @@ Assuming one shape for both is the usual error here.
 
 | Tool | Returns | Capability |
 |---|---|---|
-| `formulae_championships` | Every season with uuid and status | `ref.seasons` |
-| `formulae_races` | Race calendar (all seasons, or one championship) | `sport.fixtures_by_date` |
-| `formulae_race` | One race's detail | `sport.match_detail` |
+| `formulae_championships` | Every season with numeric id and status | `ref.seasons` |
+| `formulae_races` | Race calendar for one season, or the current season | `sport.fixtures_by_date` |
+| `formulae_race` | One race's classification | `sport.match_detail` |
 | `formulae_driver_standings` | Drivers' championship | `stats.ladder` |
 | `formulae_team_standings` | Teams' championship + per-race points | `stats.ladder` |
 
-## There are no per-race results here
+## Race results
 
-`/races/{id}/results` **404s** (verified), and the race detail object advertises
-`hasRaceResults: true` while carrying no results payload. That data is served by a
-different backend than this host.
-
-The closest available substitute is **`formulae_team_standings`**, whose
-`teamRaceStandings` gives each team's points race by race:
-
-```jsonc
-{"teamName": "TAG HEUER PORSCHE", "teamPoints": 256,
- "teamRaceStandings": [{"raceSequence": 13, "raceCountry": "DE", "racePoints": 28}]}
-```
-
-That reconstructs the shape of a season without giving you finishing positions. If
-per-race classifications matter, `jolpicaf1` (for F1) and `motogp` both have them, and
-ESPN carries some Formula E coverage.
+`formulae_race` reads the official results page and returns `classification`
+(`position`, `driverName`) when the session has a result. `formulae_team_standings`
+still includes `teamRaceStandings`, each team's points race by race.
 
 ## Gotchas
 
 | Symptom | Cause |
 |---|---|
-| **404 on `/seasons`** | There isn't one — use `formulae_championships`. |
-| **HTTP 400 on standings** | `championshipId` is required. |
+| **Old uuid rejected** | Season ids are numeric now (`12`), from `formulae_championships`. |
+| **Race id rejected** | Use `{season}/{round-slug}` from `formulae_races`, e.g. `12/17-london`. |
+| **Empty current standings** | The latest season has no rows until its first race. |
 | **Standings have no `data` key** | They're top-level arrays; only races are wrapped. |
 | **No race results** | Not on this host — see above. |
 | **A championship with no standings** | `status: "Future"` — it hasn't started. |

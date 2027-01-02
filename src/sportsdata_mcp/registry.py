@@ -492,6 +492,7 @@ def make_endpoint_handler(ep: Endpoint, http: HTTPClient, gate: BetApprovalGate 
             content_type=ep.request_content_type,
             auth_key=ep.auth,
             response_format=ep.response_format,
+            html_kind=ep.name,
             projected=projects,
             no_cache=ep.never_cache,
         )

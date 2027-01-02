@@ -196,6 +196,15 @@ async def _probe(spec: Spec, cfg: Config, sem: asyncio.Semaphore) -> ProviderSta
                     except Exception as e:  # noqa: BLE001
                         result.detail = str(e)[:120]
                         return result
+            elif ep.response_format == "html":
+                from .formulae_html import decode_formulae_html
+
+                try:
+                    decode_formulae_html(r.text, str(r.url), ep.name)
+                except Exception as e:  # noqa: BLE001 — coverage reports, it does not raise
+                    result.status = "down"
+                    result.detail = str(e)[:120]
+                    return result
             elif ep.response_format == "csv" and "html" in ctype:
                 result.status = "blocked" if provider.region else "down"
                 result.detail = f"non-CSV ({ctype})"

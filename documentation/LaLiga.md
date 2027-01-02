@@ -6,7 +6,8 @@ behind the Next.js site at **laliga.com**, served by Azure API Management and re
 directly.
 
 > **Unofficial / undocumented.** Routes and the public key can change without
-> notice. Re-probed live and confirmed `200` on **2026-06-15** (from country `AU`).
+> notice. Re-probed live and confirmed `200` on **2027-01-02**, after the public
+> subscription key rotated. The bundled default was updated the same day.
 > Underlying stats are **Opta** (Stats Perform).
 
 ## Host & auth

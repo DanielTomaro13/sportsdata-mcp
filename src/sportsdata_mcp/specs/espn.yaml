@@ -470,6 +470,11 @@ dispatchers:
       - name: search
         path: /apis/search/v2
         query_params: [query, limit, sport, region, lang, mode]
+        # 2027-01-02: /apis/search/v2 with no query now returns HTTP 400
+        # {"code":1,"detail":"general error: invalid URI"}. The same path with
+        # query= returns 200. Doctor probes this op with no caller params, so the
+        # default is what keeps the nightly check honest rather than skipping search.
+        query_defaults: {query: "nba", limit: "1"}
         summary: "Site-wide search: teams, athletes, leagues, articles by text query."
       - name: scoreboard_header
         path: /apis/v2/scoreboard/header

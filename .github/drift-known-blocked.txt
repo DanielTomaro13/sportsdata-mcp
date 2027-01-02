@@ -23,6 +23,22 @@ supercoach
 tab
 unibet
 #
+# ADDED 2027-01-02 (drift runs since 2026-12-25, latest 53214346752). Each of these
+# failed the first probe and every re-probe. They are blocks, not spec drift:
+#   barttorvik — GitHub CI HTTP 403 (919 bytes) on /2025_fffinal.csv. The same URL
+#     returned 200 CSV (77,951 bytes) from another network the same morning.
+#   palmerbet — Cloudflare "Sorry, you have been blocked" HTTP 403 (4549 bytes) on
+#     fixture.palmerbet.online. AU book, same class as the books above.
+#   pointsbet — Cloudflare "Sorry, you have been blocked" HTTP 403 (4549 bytes) on
+#     api.au.pointsbet.com and pointsbet.com.au. AU book, same class as the books above.
+#   ufc — www.ufc.com/jsonapi returns HTTP 403 HTML from cloud IPs (doctor reports a
+#     non-JSON bot challenge). The CloudFront live feed still answers 200; the
+#     provider fails because the jsonapi groups are blocked. Do not solve the challenge.
+barttorvik
+palmerbet
+pointsbet
+ufc
+#
 # ADDED 2026-08-25 (run 32762990762): supercoach. It is a News Corp property behind the
 # same Australian edge as the bookmakers above, and it FAILED THE RE-PROBE — 403 with a
 # 1,302-byte body, twice, twenty seconds apart, which is the drift job's own test for

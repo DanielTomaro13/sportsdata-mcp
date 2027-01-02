@@ -240,6 +240,11 @@ class HTTPClient:
         auth_query: dict[str, str] = {}
         signer: KalshiRSASigner | None = None
 
+        if self._provider.id == "formulae":
+            from .formulae_html import rewrite_formulae_request
+
+            url, params = rewrite_formulae_request(url, params)
+
         assert_safe_request_path(url)
 
         if self._proxy_base:
@@ -382,6 +387,7 @@ class HTTPClient:
         are only published as CSV downloads; the model still receives ordinary JSON.
         """
         response_format = kwargs.pop("response_format", "json")
+        html_kind = kwargs.pop("html_kind", "")
         # Endpoints that project are size-checked on the PROJECTED result instead
         # (registry.py) — see the guard in `_decode`.
         projected = bool(kwargs.pop("projected", False))
@@ -402,6 +408,8 @@ class HTTPClient:
             body = self._decode_csv(r)
         elif response_format == "xml":
             body = self._decode_xml(r)
+        elif response_format == "html":
+            body = self._decode_html(r, html_kind)
         else:
             body = self._decode(r, skip_size_check=projected)
         if key is not None:
@@ -416,6 +424,28 @@ class HTTPClient:
                     self._cache.pop(next(iter(self._cache)), None)  # oldest insert
             self._cache[key] = (now + self._cache_ttl, body)
         return body
+
+    def _decode_html(self, r: httpx.Response, kind: str) -> dict | list:
+        """Parse a Formula E HTML page into the JSON shape the tools document.
+
+        The Pulselive JSON host is gone; the official site is the remaining public
+        source. A bot-challenge or error page must fail here rather than become an
+        empty standings list.
+        """
+        self._guard_status_and_size(r)
+        from .formulae_html import decode_formulae_html
+
+        try:
+            return decode_formulae_html(r.text, str(r.url), kind)
+        except ToolError:
+            raise
+        except Exception as e:
+            log.error("HTML parse failed (provider=%s): %s", self._provider.id, _snippet(r, 120))
+            raise ToolError(
+                f"Formula E HTML did not parse: {e}",
+                recoverable=True,
+                code="DECODE_ERROR",
+            ) from e
 
     def _decode_csv(self, r: httpx.Response) -> list[dict]:
         """Parse a CSV body into a list of row objects keyed by the header line.

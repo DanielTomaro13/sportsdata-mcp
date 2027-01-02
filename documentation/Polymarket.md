@@ -26,7 +26,7 @@ unrestricted region (US cloud, GitHub runners) or a VPN.
 |---|---|---|
 | `gamma-api.polymarket.com` | Discovery: markets / events / tags / search | ❌ none |
 | `clob.polymarket.com` | Price plane: books, best prices, midpoints, spreads, history | ❌ none (reads) |
-| `data-api.polymarket.com` | Public trade tape + holders | ❌ none |
+| `data-api.polymarket.com` | Public trade tape + holders (`/v2/trades`, `/v2/holders`) | ❌ none |
 
 ## The id chain
 
@@ -69,8 +69,12 @@ JSON-encoded string — parse it before passing a token id to the CLOB tools.
 
 | Tool | Path | Capability |
 |---|---|---|
-| `polymarket_trades` | `/trades?market=<conditionId>` | `prediction.trades` |
-| `polymarket_holders` | `/holders?market=<conditionId>` | — |
+| `polymarket_trades` | `/v2/trades?condition=<conditionId>` | `prediction.trades` |
+| `polymarket_holders` | `/v2/holders?condition=<conditionId>` | — |
+
+Data API v1 (`/trades`, `/holders`) returned HTTP 410 on 2027-01-02. v2 wraps rows
+in `{data, pagination}` and paginates with `cursor`. The tool argument is still
+`market`; it is sent as `condition`.
 
 ## Not modelled
 

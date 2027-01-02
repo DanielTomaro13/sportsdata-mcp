@@ -41,7 +41,12 @@ provider:
       # env override (preferred — set when the public key rotates and reads 401);
       # falls back to the public default below when the env var is unset.
       env: LALIGA_SUBSCRIPTION_KEY
-      value: "c13c3a8e2f6b46da9c5c425cf61fab3e"
+      # Re-harvested 2027-01-02 from laliga.com __NEXT_DATA__
+      # props.runtimeConfig.backendSubscription. The previous default
+      # c13c3a8e2f6b46da9c5c425cf61fab3e now returns HTTP 401
+      # "invalid subscription key". This public key returned 200 on
+      # /api/v1/competitions and the 2025 and 2026 standings.
+      value: "a6781bdf919c4264acafff29b78a8c37"
   defaults:
     rate_limit_rps: 4
     request_timeout_seconds: 30
